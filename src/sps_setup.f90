@@ -13,7 +13,7 @@ SUBROUTINE SPS_SETUP(zin)
   USE sps_utils
   IMPLICIT NONE
   INTEGER, INTENT(in) :: zin
-  INTEGER :: stat=1,n,i,j,m,jj,k,i1,i2,stat1=1,stat2=1
+  INTEGER :: stat=1,n,i,j,m,jj,k,i1,i2,aa,nafei,stat1=1,stat2=1
   INTEGER, PARAMETER :: ntlam=1221,nspec_agb=6146,nspec_aringer=9032
   INTEGER :: n_isoc,z,zmin,zmax,nlam
   INTEGER :: n_isoc_dro
@@ -23,6 +23,7 @@ SUBROUTINE SPS_SETUP(zin)
   CHARACTER(1) :: zstype1
   REAL(SP) :: dumr1,d1,d2,logage,droage,x,a,zero=0.0,d,one=1.0,dz,dlam,junk
   CHARACTER(5), DIMENSION(nz) :: zlegend_str=''
+  CHARACTER(5), DIMENSION(nzinit) :: zlegend_str2=''
   CHARACTER(5), DIMENSION(nz_xrb) :: zz_str_xrb=''
   REAL(SP), DIMENSION(nspec) :: tspec=0.
   REAL(SP), DIMENSION(ntlam) :: tvega_lam=0.,tvega_spec=0.
@@ -48,9 +49,7 @@ SUBROUTINE SPS_SETUP(zin)
   REAL(SP), DIMENSION(nspec_aringer,n_agb_car) :: aringer_specinit=0.
   REAL(SP), DIMENSION(nagndust_spec)           :: agndust_lam=0.
   REAL(SP), DIMENSION(nagndust_spec,nagndust)  :: agndust_specinit=0.
-  !REAL(KIND(1.0)), DIMENSION(nspec,nzinit,ndim_logt,ndim_logg) :: speclibinit=0.
-
-  REAL(KIND(1.0)), allocatable :: speclibinit(:,:,:,:)
+  REAL(KIND(1.0)), ALLOCATABLE, DIMENSION(:,:,:,:,:) :: speclibinit
   REAL(SP), DIMENSION(nspec,nzwmb,ndim_wmb_logt,ndim_wmb_logg) :: wmbsi=0.
   REAL(SP), DIMENSION(nzwmb)     :: zwmb=0.
   REAL(SP), DIMENSION(nspec_wmb) :: wmb_lam=0.
@@ -69,6 +68,10 @@ SUBROUTINE SPS_SETUP(zin)
 
   !---------------------------------------------------------------!
   !---------------------------------------------------------------!
+
+
+  allocate(speclibinit(nspec,nzinit,nafeinit,ndim_logt,ndim_logg))
+  speclibinit=0.
 
   IF (verbose.EQ.1) THEN
      WRITE(*,*)
@@ -114,11 +117,6 @@ SUBROUTINE SPS_SETUP(zin)
      STOP
   ENDIF
 
-  IF (basel_str.NE.'pdva'.AND.basel_str.NE.'wlbc') THEN
-     WRITE(*,*) 'SPS_SETUP ERROR: basel_str var set to invalid type: ',basel_str
-     STOP
-  ENDIF
-
   !----------------------------------------------------------------!
   !----------------Read in metallicity values----------------------!
   !----------------------------------------------------------------!
@@ -151,16 +149,11 @@ SUBROUTINE SPS_SETUP(zin)
      STOP
   ENDIF
 
+  ! the MIST zlegend.dat file is in a different format
   IF (isoc_type.EQ.'mist') THEN
      DO z=1,nz
-        READ(90,'(A5)') zlegend_str(z)
-        zstype5 = zlegend_str(z)
-        READ(zstype5(2:5),'(F4.2)') zlegend(z)
-        IF (zstype5(1:1).EQ.'m') THEN
-           zlegend(z) = 10**(-1*zlegend(z)) * zsol
-        ELSE
-           zlegend(z) = 10**(1*zlegend(z)) * zsol
-        ENDIF
+        READ(90,'(A4,F6.2)') zlegend_str(z), zlegend(z)
+        zlegend(z) = 10**zlegend(z) * zsol !convert to linear units
      ENDDO
   ELSE
      DO z=1,nz
@@ -244,14 +237,7 @@ SUBROUTINE SPS_SETUP(zin)
   IF (isoc_type.NE.'bpss') THEN
 
   !read in wavelength array and spectral metallicity grid
-  IF (spec_type.EQ.'basel') THEN
-     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/BaSeL3.1/basel.lambda',&
-          STATUS='OLD',iostat=stat,ACTION='READ')
-     OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/BaSeL3.1/zlegend.dat',&
-          STATUS='OLD',iostat=stat,ACTION='READ')
-     OPEN(94,FILE=TRIM(SPS_HOME)//'/SPECTRA/BaSeL3.1/basel.res',&
-          STATUS='OLD',iostat=stat,ACTION='READ')
-  ELSE IF (spec_type.EQ.'miles') THEN
+  IF (spec_type.EQ.'miles') THEN
      OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/MILES/miles.lambda',&
           STATUS='OLD',iostat=stat,ACTION='READ')
      OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/MILES/zlegend.dat',&
@@ -259,11 +245,11 @@ SUBROUTINE SPS_SETUP(zin)
      OPEN(94,FILE=TRIM(SPS_HOME)//'/SPECTRA/MILES/miles.res',&
           STATUS='OLD',iostat=stat,ACTION='READ')
   ELSE IF (spec_type(1:3).EQ.'c3k') THEN
-     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//TRIM(spec_type)//'.lambda',&
+     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//TRIM(spec_type)//'/'//TRIM(spec_type)//'.lambda',&
           STATUS='OLD',iostat=stat,ACTION='READ')
-     OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/zlegend.dat',&
+     OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//TRIM(spec_type)//'/'//TRIM(spec_type)//'_zlegend.dat',&
           STATUS='OLD',iostat=stat,ACTION='READ')
-     OPEN(94,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//TRIM(spec_type)//'.res',&
+     OPEN(94,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//TRIM(spec_type)//'/'//TRIM(spec_type)//'.res',&
           STATUS='OLD',iostat=stat,ACTION='READ')
   ELSE IF (spec_type.EQ.'btsettl') THEN
      OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/'//TRIM(spec_type)//'.lambda',&
@@ -283,89 +269,151 @@ SUBROUTINE SPS_SETUP(zin)
   CLOSE(91)
 
   !read in spectral resolution
+  ! units are km/s (sigma)
   DO i=1,nspec
      READ(94,*) spec_res(i)
   ENDDO
   CLOSE(94)
 
   !read in primary logg and logt arrays
-  !NB: these are the same for all spectral libraries
-  OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/BaSeL3.1/basel_logt.dat',&
-       STATUS='OLD',iostat=stat,ACTION='READ')
-  DO i=1,ndim_logt
-     READ(91,*) speclib_logt(i)
-  ENDDO
-  CLOSE(91)
-  OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/BaSeL3.1/basel_logg.dat',&
-       STATUS='OLD',iostat=stat,ACTION='READ')
-  DO i=1,ndim_logg
-     READ(91,*) speclib_logg(i)
-  ENDDO
-  CLOSE(91)
+  IF (spec_type.EQ.'miles') THEN
+     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/MILES/logt.dat',&
+           STATUS='OLD',iostat=stat,ACTION='READ')
+     DO i=1,ndim_logt
+        READ(91,*) speclib_logt(i)
+     ENDDO
+     CLOSE(91)
+     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/MILES/logg.dat',&
+           STATUS='OLD',iostat=stat,ACTION='READ')
+     DO i=1,ndim_logg
+        READ(91,*) speclib_logg(i)
+     ENDDO
+     CLOSE(91)
+  ELSE IF (spec_type(1:3).EQ.'c3k') THEN
+     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//TRIM(spec_type)//'/logt.dat',&
+           STATUS='OLD',iostat=stat,ACTION='READ')
+     DO i=1,ndim_logt
+        READ(91,*) speclib_logt(i)
+     ENDDO
+     CLOSE(91)
+     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//TRIM(spec_type)//'/logg.dat',&
+      STATUS='OLD',iostat=stat,ACTION='READ')
+     DO i=1,ndim_logg
+        READ(91,*) speclib_logg(i)
+     ENDDO
+     CLOSE(91)
+  ELSE IF (spec_type.EQ.'btsettl') THEN
+     !BT-Settl is gridded on the former BaSeL3.1 logt/logg grid
+     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/logt.dat',&
+           STATUS='OLD',iostat=stat,ACTION='READ')
+     DO i=1,ndim_logt
+        READ(91,*) speclib_logt(i)
+     ENDDO
+     CLOSE(91)
+     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/logg.dat',&
+           STATUS='OLD',iostat=stat,ACTION='READ')
+     DO i=1,ndim_logg
+        READ(91,*) speclib_logg(i)
+     ENDDO
+     CLOSE(91)
+  ENDIF
+  IF (stat.NE.0) THEN
+     WRITE(*,*) 'SPS_SETUP ERROR: spectral library logt/logg grid cannot be opened'
+     STOP
+  ENDIF
 
-  ALLOCATE(speclibinit(nspec,nzinit,ndim_logt,ndim_logg))
-  speclibinit = 0.0
+  !loop over [a/Fe]
+  DO aa=1,nafeinit
 
-  !read in each metallicity
-  DO z=1,nzinit
+     !read in each metallicity
+     DO z=1,nzinit
 
-     READ(93,*) zlegendinit(z)
-     WRITE(zstype,'(F6.4)') zlegendinit(z)
+        !get the absolute Z value for each z
+        IF (aa.EQ.1) THEN
 
-     !read in the spectral library
-     IF (spec_type.EQ.'basel') THEN
-        OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/BaSeL3.1/basel_'//basel_str//&
-             '_z'//zstype//'.spectra.bin',FORM='UNFORMATTED',&
-             STATUS='OLD',iostat=stat,ACTION='READ',access='direct',&
-             recl=nspec*ndim_logg*ndim_logt*4)
-     ELSE IF (spec_type.EQ.'miles') THEN
-        OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/MILES/imiles_z'&
-             //zstype//'.spectra.bin',FORM='UNFORMATTED',&
-             STATUS='OLD',iostat=stat,ACTION='READ',access='direct',&
-             recl=nspec*ndim_logg*ndim_logt*4)
-     ELSE IF (spec_type(1:3).EQ.'c3k') THEN
-        OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//spec_type//'_z'&
-             //zstype//'.spectra.bin',FORM='UNFORMATTED',&
-             STATUS='OLD',iostat=stat,ACTION='READ',access='direct',&
-             recl=nspec*ndim_logg*ndim_logt*4)
-     ELSE IF (spec_type.EQ.'btsettl') THEN
-        OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/'//spec_type//'_z'&
-             //zstype//'.spectra.bin',FORM='UNFORMATTED',&
-             STATUS='OLD',iostat=stat,ACTION='READ',access='direct',&
-             recl=nspec*ndim_logg*ndim_logt*4)
-     ENDIF
-     IF (stat.NE.0) THEN
-        WRITE(*,*) 'SPS_SETUP ERROR: '//spec_type//&
-             ' spectral library cannot be opened Z=', zstype
-        STOP
-     ENDIF
+           IF (spec_type(1:3).EQ.'c3k') THEN
+              READ(93,'(A5)') zlegend_str2(z)
+              READ(zlegend_str2(z),'(F5.3)') zlegendinit(z)
+              zlegendinit(z) = 10**zlegendinit(z)*zsol_spec
+           ELSE
+              READ(93,*) zlegendinit(z)
+           ENDIF
+        ENDIF
+        WRITE(zstype,'(F6.4)') zlegendinit(z)
 
-     READ(92,rec=1) speclibinit(:,z,:,:)
-     CLOSE(92)
+        !read in the spectral library
+        IF (spec_type.EQ.'miles') THEN
+           OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/MILES/imiles_z'&
+                //zstype//'.spectra.bin',FORM='UNFORMATTED',&
+                STATUS='OLD',iostat=stat,ACTION='READ',access='direct',&
+                recl=nspec*ndim_logg*ndim_logt*4)
+        ELSE IF (spec_type(1:3).EQ.'c3k') THEN
+           OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//TRIM(spec_type)//'/'//TRIM(spec_type)//&
+                '_feh'//zlegend_str2(z)//'_afe'//afe_str(aa)//'.spec.bin',&
+                FORM='UNFORMATTED',&
+                STATUS='OLD',iostat=stat,ACTION='READ',access='direct',&
+                recl=nspec*ndim_logg*ndim_logt*4)
+        ELSE IF (spec_type.EQ.'btsettl') THEN
+           !BT-Settl library is [a/Fe]=0 only (nafeinit=1)
+           OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/'//spec_type//'_z'&
+                //zstype//'.spectra.bin',FORM='UNFORMATTED',&
+                STATUS='OLD',iostat=stat,ACTION='READ',access='direct',&
+                recl=nspec*ndim_logg*ndim_logt*4)
+        ENDIF
+        IF (stat.NE.0) THEN
+           WRITE(*,*) 'SPS_SETUP ERROR: '//spec_type//&
+                ' spectral library cannot be opened Z=', zstype
+           STOP
+        ENDIF
 
+        READ(92,rec=1) speclibinit(:,z,aa,:,:)
+        CLOSE(92)
+
+     ENDDO
   ENDDO
 
   CLOSE(93)
 
-  ALLOCATE(speclib(nspec,nz,ndim_logt,ndim_logg))
+  ALLOCATE(speclib(nspec,nz,nafe,ndim_logt,ndim_logg))
   speclib = 0.0
 
   !interpolate the input spectral library to the isochrone grid
   !notice that we're interpolating at fixed Z/Zsol even in cases
   !where the isochrones and spectra might have different Zsol. This might
   !in fact be the best thing to do.  Either way, its not ideal.
-  DO z=1,nz
+  DO aa=1,nafe
+     DO z=1,nz
 
-     i1 = MIN(MAX(locate(LOG10(zlegendinit/zsol_spec),&
-          LOG10(zlegend(z)/zsol)),1),nzinit-1)
-     dz = (LOG10(zlegend(z)/zsol)-LOG10(zlegendinit(i1)/zsol_spec)) / &
-          (LOG10(zlegendinit(i1+1)/zsol_spec)-LOG10(zlegendinit(i1)/zsol_spec))
-     dz = MIN(MAX(dz,0.0),1.0) !no extrapolation!
+        i1 = MIN(MAX(locate(LOG10(zlegendinit/zsol_spec),&
+             LOG10(zlegend(z)/zsol)),1),nzinit-1)
+        dz = (LOG10(zlegend(z)/zsol)-LOG10(zlegendinit(i1)/zsol_spec)) / &
+             (LOG10(zlegendinit(i1+1)/zsol_spec)-LOG10(zlegendinit(i1)/zsol_spec))
+        dz = MIN(MAX(dz,0.0),1.0) !no extrapolation
 
-     speclib(:,z,:,:) = (1-dz)*LOG10(speclibinit(:,i1,:,:)+tiny_number) + &
-          dz*LOG10(speclibinit(:,i1+1,:,:)+tiny_number)
-     speclib(:,z,:,:) = 10**speclib(:,z,:,:)
+        !both isochrones and spectra are solar-scaled
+        IF (nafe.EQ.1.AND.nafeinit.EQ.1) THEN
+           nafei = 1
+        !both isochrones and spectra have [a/Fe] variation
+        ELSE IF (nafe.GT.1.AND.nafeinit.GT.1) THEN
+           IF (nafe.NE.nafeinit) THEN
+              WRITE(*,*) 'SPS_SETUP ERROR: nafe NE nafeinit'
+              STOP
+           ENDIF
+           nafei = aa
+        !isochrones are solar-scaled but spectra are not
+        ELSE IF (nafe.EQ.1.AND.nafeinit.GT.1) THEN
+           nafei = afe_sol_indx
+        !isochrones have afe variation but spectra do not
+        ELSE IF (nafe.GT.1.AND.nafeinit.EQ.1) THEN
+           nafei = 1
+        ENDIF
 
+        speclib(:,z,aa,:,:) = (1-dz)*LOG10(speclibinit(:,i1,nafei,:,:)+tiny_number) + &
+             dz*LOG10(speclibinit(:,i1+1,nafei,:,:)+tiny_number)
+
+        speclib(:,z,aa,:,:) = 10**speclib(:,z,aa,:,:)
+
+     ENDDO
   ENDDO
 
   DEALLOCATE(speclibinit)
@@ -982,96 +1030,100 @@ SUBROUTINE SPS_SETUP(zin)
   !--------------------Read in isochrones--------------------------!
   !----------------------------------------------------------------!
 
-  !read in all metallicities
-  DO z=zmin,zmax
+  DO aa=1,nafe
 
-     n_isoc = 0
-     WRITE(zstype,'(F6.4)') zlegend(z)
+     !read in all metallicities
+     DO z=zmin,zmax
 
-     !open Padova isochrones
-     IF (isoc_type.EQ.'pdva') OPEN(97,FILE=TRIM(SPS_HOME)//&
-          '/ISOCHRONES/Padova/Padova2007/isoc_z'//&
-          zstype//'.dat',STATUS='OLD', IOSTAT=stat,ACTION='READ')
-     !open PARSEC isochrones
-     IF (isoc_type.EQ.'prsc') OPEN(97,FILE=TRIM(SPS_HOME)//&
-          '/ISOCHRONES/PARSEC/isoc_z'//&
-          zstype//'.dat',STATUS='OLD', IOSTAT=stat,ACTION='READ')
-     !open MIST isochrones
-     IF (isoc_type.EQ.'mist') OPEN(97,FILE=TRIM(SPS_HOME)//&
-          '/ISOCHRONES/MIST/isoc_z'//zlegend_str(z)//'.dat',STATUS='OLD',&
-          IOSTAT=stat,ACTION='READ')
-     !open BaSTI isochrones
-     IF (isoc_type.EQ.'bsti') OPEN(97,FILE=TRIM(SPS_HOME)//&
-          '/ISOCHRONES/BaSTI/isoc_z'//zstype//'.dat',STATUS='OLD',&
-          IOSTAT=stat,ACTION='READ')
-     !open Geneva isochrones
-     IF (isoc_type.EQ.'gnva') OPEN(97,FILE=TRIM(SPS_HOME)//&
-          '/ISOCHRONES/Geneva/isoc_z'//zstype//'.dat',STATUS='OLD',&
-          IOSTAT=stat,ACTION='READ')
-     !open Geneva isochrones with rotation
-     IF (isoc_type.EQ.'gnvr') OPEN(97,FILE=TRIM(SPS_HOME)//&
-         '/ISOCHRONES/Geneva_rot/isoc_z'//zstype//'.dat',STATUS='OLD',&
-         IOSTAT=stat,ACTION='READ')
+        n_isoc = 0
+        WRITE(zstype,'(F6.4)') zlegend(z)
 
-     IF (stat.NE.0) THEN
-        WRITE(*,*) 'SPS_SETUP ERROR: isochrone files cannot be opened'
-        STOP
-     END IF
+        !open Padova isochrones
+        IF (isoc_type.EQ.'pdva') OPEN(97,FILE=TRIM(SPS_HOME)//&
+             '/ISOCHRONES/Padova/Padova2007/isoc_z'//&
+             zstype//'.dat',STATUS='OLD', IOSTAT=stat,ACTION='READ')
+        !open PARSEC isochrones
+        IF (isoc_type.EQ.'prsc') OPEN(97,FILE=TRIM(SPS_HOME)//&
+             '/ISOCHRONES/PARSEC/isoc_z'//&
+             zstype//'.dat',STATUS='OLD', IOSTAT=stat,ACTION='READ')
+        !open MIST isochrones
+        IF (isoc_type.EQ.'mist') OPEN(97,FILE=TRIM(SPS_HOME)//&
+             '/ISOCHRONES/MIST/isoc_feh_'//TRIM(zlegend_str(z))//'_afe_'&
+             //afe_str_iso(aa)//'_vvcrit0.4_full.dat',STATUS='OLD',&
+             IOSTAT=stat,ACTION='READ')
+        !open BaSTI isochrones
+        IF (isoc_type.EQ.'bsti') OPEN(97,FILE=TRIM(SPS_HOME)//&
+             '/ISOCHRONES/BaSTI/isoc_z'//zstype//'.dat',STATUS='OLD',&
+             IOSTAT=stat,ACTION='READ')
+        !open Geneva isochrones
+        IF (isoc_type.EQ.'gnva') OPEN(97,FILE=TRIM(SPS_HOME)//&
+             '/ISOCHRONES/Geneva/isoc_z'//zstype//'.dat',STATUS='OLD',&
+             IOSTAT=stat,ACTION='READ')
+        !open Geneva isochrones with rotation
+        IF (isoc_type.EQ.'gnvr') OPEN(97,FILE=TRIM(SPS_HOME)//&
+             '/ISOCHRONES/Geneva_rot/isoc_z'//zstype//'.dat',STATUS='OLD',&
+             IOSTAT=stat,ACTION='READ')
 
-     DO i=1,nlines
+        IF (stat.NE.0) THEN
+           WRITE(*,*) 'SPS_SETUP ERROR: isochrone files cannot be opened'
+           STOP
+        END IF
 
-        READ(97,*,IOSTAT=stat) char
-        IF (stat.NE.0) GOTO 20
+        DO i=1,nlines
 
-        IF (char.EQ.'#') THEN
-           m = 1
-        ELSE
-
-           IF (m.EQ.1) n_isoc = n_isoc+1
-           BACKSPACE(97)
-           IF (m.GT.nm) THEN
-              WRITE(*,*) 'SPS_SETUP ERROR: number of mass points GT nm'
-              STOP
-           ENDIF
-           IF (isoc_type.EQ.'mist') THEN
-              READ(97,*,IOSTAT=stat) logage,mini_isoc(z,n_isoc,m),&
-                   mact_isoc(z,n_isoc,m),logl_isoc(z,n_isoc,m),&
-                   logt_isoc(z,n_isoc,m),logg_isoc(z,n_isoc,m),&
-                   ffco_isoc(z,n_isoc,m),phase_isoc(z,n_isoc,m),&
-                   lmdot_isoc(z,n_isoc,m)
-           ELSE
-              READ(97,*,IOSTAT=stat) logage,mini_isoc(z,n_isoc,m),&
-                   mact_isoc(z,n_isoc,m),logl_isoc(z,n_isoc,m),&
-                   logt_isoc(z,n_isoc,m),logg_isoc(z,n_isoc,m),&
-                   ffco_isoc(z,n_isoc,m),phase_isoc(z,n_isoc,m)
-              lmdot_isoc(z,n_isoc,m)=-99.
-           ENDIF
+           READ(97,*,IOSTAT=stat) char
            IF (stat.NE.0) GOTO 20
-           IF (m.EQ.1) timestep_isoc(z,n_isoc) = logage
-           nmass_isoc(z,n_isoc) = nmass_isoc(z,n_isoc)+1
-           m = m+1
 
+           IF (char.EQ.'#') THEN
+              m = 1
+           ELSE
+
+              IF (m.EQ.1) n_isoc = n_isoc+1
+              BACKSPACE(97)
+              IF (m.GT.nm) THEN
+                 WRITE(*,*) 'SPS_SETUP ERROR: number of mass points GT nm'
+                 STOP
+              ENDIF
+              IF (isoc_type.EQ.'mist') THEN
+                 READ(97,*,IOSTAT=stat) logage,mini_isoc(z,aa,n_isoc,m),&
+                      mact_isoc(z,aa,n_isoc,m),logl_isoc(z,aa,n_isoc,m),&
+                      logt_isoc(z,aa,n_isoc,m),logg_isoc(z,aa,n_isoc,m),&
+                      ffco_isoc(z,aa,n_isoc,m),phase_isoc(z,aa,n_isoc,m),&
+                      lmdot_isoc(z,aa,n_isoc,m)
+              ELSE
+                 READ(97,*,IOSTAT=stat) logage,mini_isoc(z,aa,n_isoc,m),&
+                      mact_isoc(z,aa,n_isoc,m),logl_isoc(z,aa,n_isoc,m),&
+                      logt_isoc(z,aa,n_isoc,m),logg_isoc(z,aa,n_isoc,m),&
+                      ffco_isoc(z,aa,n_isoc,m),phase_isoc(z,aa,n_isoc,m)
+                 lmdot_isoc(z,aa,n_isoc,m)=-99.
+              ENDIF
+              IF (stat.NE.0) GOTO 20
+              IF (m.EQ.1) timestep_isoc(z,aa,n_isoc) = logage
+              nmass_isoc(z,aa,n_isoc) = nmass_isoc(z,aa,n_isoc)+1
+              m = m+1
+
+           ENDIF
+
+        ENDDO
+
+        WRITE(*,*) 'SPS_SETUP ERROR: didnt finish reading in the isochrones!'
+        STOP
+
+20      CONTINUE
+        CLOSE(97)
+
+        IF (n_isoc.NE.nt) THEN
+           WRITE(*,*) 'SPS_SETUP ERROR: number of isochrones NE nt',n_isoc,nt
+           STOP
         ENDIF
 
      ENDDO
-
-     WRITE(*,*) 'SPS_SETUP ERROR: didnt finish reading in the isochrones!'
-     STOP
-
-20   CONTINUE
-     CLOSE(97)
-
-     IF (n_isoc.NE.nt) THEN
-        WRITE(*,*) 'SPS_SETUP ERROR: number of isochrones NE nt',n_isoc,nt
-        STOP
-     ENDIF
-
   ENDDO
 
   !this is necessary because Geneva does not extend below 1.0 Msun
   !see imf_weight.f90 for details
   IF (isoc_type.EQ.'gnva') THEN
-     imf_lower_bound = MINVAL(mini_isoc(zmin,1,1:nmass_isoc(zmin,1)))*0.99
+     imf_lower_bound = MINVAL(mini_isoc(zmin,1,1,1:nmass_isoc(zmin,1,1)))*0.99
   ELSE IF (isoc_type.EQ.'gnvr') THEN 
      imf_lower_bound = 0.80
   ELSE
@@ -1104,6 +1156,10 @@ SUBROUTINE SPS_SETUP(zin)
 
       ELSE
          IF (m.EQ.1) n_isoc_dro = n_isoc_dro + 1
+         IF (n_isoc_dro.GT.nt_dro) THEN
+            WRITE(*,*) 'SPS_SETUP ERROR: number of DRO3 isochrones GT nt_dro',n_isoc_dro,nt_dro
+            STOP
+         ENDIF
          BACKSPACE(97)
 
          IF (m.GT.nm_dro) THEN
@@ -1132,8 +1188,10 @@ SUBROUTINE SPS_SETUP(zin)
 30 CONTINUE
    CLOSE(97)
 
-   IF (n_isoc.NE.nt) THEN
-      WRITE(*,*) 'SPS_SETUP ERROR: number of isochrones NE nt',n_isoc,nt
+   !the DRO3 files hold 10-14 isochrones each; nt_dro is the array size
+   !(overflow is caught while reading, above)
+   IF (n_isoc_dro.LT.1) THEN
+      WRITE(*,*) 'SPS_SETUP ERROR: no DRO3 isochrones read for comp',z-1
       STOP
    ENDIF
 
@@ -1359,10 +1417,15 @@ SUBROUTINE SPS_SETUP(zin)
      nebem_line = LOG10(nebem_line + 10**(-95.d0))
 
      !define the minimum resolution of the emission lines
-     !based on the resolution of the spectral library
+     !based on the resolution of the spectral library,
+     !but at least 2 pixels. Units are sigma in AA
      DO i=1,nemline
         j = MIN(MAX(locate(spec_lambda,nebem_line_pos(i)),1),nspec-1)
-        neb_res_min(i) = spec_lambda(j+1)-spec_lambda(j)
+        dlam = spec_lambda(j+1)-spec_lambda(j) ! pixel size in AA
+        ! minimum sigma corresponds to 2 pixels per fwhm (i.e. 2/2.35 pixels per sigma)
+        dlam = dlam*2/2.355*nebular_smooth_factor
+        neb_res_min(i) = max(dlam, nebem_line_pos(i) * ABS(spec_res(j))/clight*1E13)
+        !write(*, *) i, dlam, neb_res_min(i), spec_res(j)
      ENDDO
 
      ALLOCATE(gaussnebarr(nspec,nemline))
@@ -1372,18 +1435,22 @@ SUBROUTINE SPS_SETUP(zin)
      !this makes the code much faster
      IF (setup_nebular_gaussians.EQ.1) THEN
         DO i=1,nemline
-           IF (smooth_velocity.EQ.1) THEN
-              !smoothing variable is km/s
-              dlam = nebem_line_pos(i)*nebular_smooth_init/clight*1E13
-           ELSE
-              !smoothing variable is A
-              dlam = nebular_smooth_init
-           ENDIF
-           !broaden the line to at least the resolution element
-           !of the spectrum (x2).
-           dlam = MAX(dlam,neb_res_min(i)*2)
+         ! Smoothing is handled by smoothspec on the combined stars+neb after the SSP/CSP is generated!
+         !   IF (smooth_velocity.EQ.1) THEN
+         !      !smoothing variable is km/s
+         !      dlam = nebem_line_pos(i)*nebular_smooth_init/clight*1E13
+         !   ELSE
+         !      !smoothing variable is A
+         !      dlam = nebular_smooth_init
+         !   ENDIF
+         !  !broaden the line to at least the pixel width
+         !  !of the spectrum (x2).
+         !  dlam = MAX(dlam,neb_res_min(i)*2)
+           !broaden the line by the library resolution at this wavelength
+           !or by the sigma corresponding to 2 pixels/FWHM, whichever is larger.
+           dlam = neb_res_min(i)
            gaussnebarr(:,i) = 1/SQRT(2*mypi)/dlam*&
-                EXP(-(spec_lambda-nebem_line_pos(i))**2/2/dlam**2)  / &
+                EXP(-(spec_lambda-nebem_line_pos(i))**2/2/dlam**2) / &
                 clight*nebem_line_pos(i)**2
         ENDDO
      ENDIF
@@ -1793,7 +1860,7 @@ SUBROUTINE SPS_SETUP(zin)
   DO i=1,nindx
      READ(99,*,IOSTAT=stat) indexdefined(:,i)
      IF (stat.NE.0) THEN
-        WRITE(*,*) 'SPS_SETUP ERROR: error during index defintion read'
+        WRITE(*,*) 'SPS_SETUP ERROR: error during index definition read'
         STOP
      ENDIF
      !convert the Lick indices from air to vacuum wavelengths
@@ -1811,13 +1878,13 @@ SUBROUTINE SPS_SETUP(zin)
 
      DO i=1,ntfull
         IF (MOD(i-1,time_res_incr).EQ.0) THEN
-           time_full(i) = timestep_isoc(zmin,(i-1)/time_res_incr+1)
+           time_full(i) = timestep_isoc(zmin,1,(i-1)/time_res_incr+1)
         ELSE
            IF ((i-1)/time_res_incr+2.LT.nt) THEN
-              d1 = (timestep_isoc(zmin,(i-1)/time_res_incr+2)-&
-                   timestep_isoc(zmin,(i-1)/time_res_incr+1))/time_res_incr
+              d1 = (timestep_isoc(zmin,1,(i-1)/time_res_incr+2) - &
+                   timestep_isoc(zmin,1,(i-1)/time_res_incr+1))/time_res_incr
            ENDIF
-           time_full(i) = timestep_isoc(zmin,(i-1)/time_res_incr+1)+d1
+           time_full(i) = timestep_isoc(zmin,1,(i-1)/time_res_incr+1)+d1
            time_full(i) = time_full(i-1)+d1
         ENDIF
      ENDDO

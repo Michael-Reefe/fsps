@@ -36,7 +36,10 @@ SUBROUTINE MOD_HB(f_bhb,t,mini,mact,logl,logt,logg,phase, &
   INTEGER, PARAMETER :: nhb=10
   INTEGER :: j, i, k, jrel=0, flip=0, tnhb, w_ind, nhbj
   REAL(SP) :: tgrad=0.,hblum=-999.,minteff=1E6,mint,maxt,mzams,lzams,azams,tnow
-  REAL(SP) :: hb_wght0, hb_wght1, hb_wght_f0, hb_wght_f1
+  REAL(SP) :: hb_wght0, hb_wght1, hb_wght_f0, hb_wght_f1, mhbmax
+  !tolerance on initial mass for a phase 3-6 point to count as part of the
+  !current HB/AGB/post-AGB population (see mhbmax below)
+  REAL(SP), PARAMETER :: dm_hb=2E-3
   REAL(SP), DIMENSION(nhb) :: dumarr=0.
   LOGICAL :: do_mod
 
@@ -56,10 +59,23 @@ SUBROUTINE MOD_HB(f_bhb,t,mini,mact,logl,logt,logg,phase, &
   !we need to count the total number of HB stars in 
   !these isochrones.  Also the minimum Teff for the HB
   IF (isoc_type.EQ.'bsti'.OR.isoc_type.EQ.'mist') THEN
+     !MIST v2.5 isochrones include the white dwarf cooling sequence
+     !(progenitor initial masses up to ~8 Msun) labelled as phase 6.
+     !Those stars must not be counted as HB/AGB stars, otherwise they
+     !dominate hb_wght0 (by ~150x at 10 Gyr) and the DRO3 blue HB weights
+     !below are inflated accordingly. Only count phase 3-6 points whose
+     !initial mass lies within dm_hb of the CHeB/AGB (phase 3-5) stars.
+     !For the old (v1.2) MIST isochrones this reproduces the previous
+     !hb_wght0 exactly.
+     mhbmax = -1.0
+     DO i=1,nm
+        IF (tphase(i).GE.3.0.AND.tphase(i).LE.5.0) mhbmax = MAX(mhbmax,mini(t,i))
+     ENDDO
+     mhbmax = mhbmax + dm_hb
      tnhb = 0
      minteff=1E6
      DO i=1,nm
-        IF (tphase(i).GE.3.0.AND.tphase(i).LE.6.0) THEN
+        IF (tphase(i).GE.3.0.AND.tphase(i).LE.6.0.AND.mini(t,i).LE.mhbmax) THEN
            tnhb=tnhb+1
            hb_wght0=hb_wght0+wght(i)
            !need this delta(mass) cut to remove the stars 
@@ -206,7 +222,7 @@ SUBROUTINE MOD_HB(f_bhb,t,mini,mact,logl,logt,logg,phase, &
 
       !loop through all of the indices on the MIST isochrones
       DO j=1,nm
-         IF (phase(t,j).GE.3.0.AND.phase(t,j).LE.6.0) THEN 
+         IF (phase(t,j).GE.3.0.AND.phase(t,j).LE.6.0.AND.mini(t,j).LE.mhbmax) THEN 
             !modify the weights of the original HB/AGB/PAGB stars
             IF (do_mod) wght(j) = (1-f_bhb)*wght(j)
             hb_wght_f0 = hb_wght_f0 + wght(j)

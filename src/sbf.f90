@@ -40,16 +40,16 @@ SUBROUTINE SBF(pset,outfile)
   ENDDO
 
   !transfer isochrones into temporary arrays
-  mini  = mini_isoc(pset%zmet,:,:)  !initial mass
-  mact  = mact_isoc(pset%zmet,:,:)  !actual (present) mass
-  logl  = logl_isoc(pset%zmet,:,:)  !log(Lbol)
-  logt  = logt_isoc(pset%zmet,:,:)  !log(Teff)
-  logg  = logg_isoc(pset%zmet,:,:)  !log(g)
-  ffco  = ffco_isoc(pset%zmet,:,:)  !is the TP-AGB star C-rich or O-rich?
-  lmdot = lmdot_isoc(pset%zmet,:,:) !log Mdot
-  phase = phase_isoc(pset%zmet,:,:) !flag indicating phase of evolution
-  nmass = nmass_isoc(pset%zmet,:)   !number of elements per isochrone
-  time  = timestep_isoc(pset%zmet,:)!age of each isochrone in log(yr)
+  mini  = mini_isoc(pset%zmet,pset%afeindx,:,:)  !initial mass
+  mact  = mact_isoc(pset%zmet,pset%afeindx,:,:)  !actual (present) mass
+  logl  = logl_isoc(pset%zmet,pset%afeindx,:,:)  !log(Lbol)
+  logt  = logt_isoc(pset%zmet,pset%afeindx,:,:)  !log(Teff)
+  logg  = logg_isoc(pset%zmet,pset%afeindx,:,:)  !log(g)
+  ffco  = ffco_isoc(pset%zmet,pset%afeindx,:,:)  !is the TP-AGB star C-rich or O-rich?
+  lmdot = lmdot_isoc(pset%zmet,pset%afeindx,:,:) !log Mdot
+  phase = phase_isoc(pset%zmet,pset%afeindx,:,:) !flag indicating phase of evolution
+  nmass = nmass_isoc(pset%zmet,pset%afeindx,:)   !number of elements per isochrone
+  time  = timestep_isoc(pset%zmet,pset%afeindx,:)!age of each isochrone in log(yr)
 
   !do the same for the DRO3 isochrones
   macthb = mact_dro(pset%bhbcomp,:,:)   ! actual (present) mass

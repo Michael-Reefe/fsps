@@ -1,7 +1,8 @@
-SUBROUTINE ZFINTERP(zpos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpos)
+SUBROUTINE ZFINTERP(zpos,apos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpos)
 
-  !Linearly interpolate a grid of SSPs over 
+  !Linearly interpolate a grid of SSPs over
   ! metallicity (zpos)
+  ! [a/Fe] (apos), only if nafe > 1 (as in ztinterp)
   ! fbhb (fbhbpos)
   ! sbss (sbsspos)
   ! dell (dellpos)
@@ -11,21 +12,35 @@ SUBROUTINE ZFINTERP(zpos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpos)
   !1) also interpolate age (tpos) for a single age
   !2) output over a grid of ages
 
+  !The SSP grid is stored in spec_ssp_itp(nspec,ntfull,nz,nafe,nfbhb,nsbss,ndell,ndelt)
+  !(and the corresponding mass_ssp_itp, lbol_ssp_itp without the nspec axis)
+
   USE sps_vars
   USE sps_utils, ONLY : locate, tsum, ndinterpolate
   IMPLICIT NONE
 
-  REAL(SP),INTENT(in) :: zpos, fbhbpos, sbsspos, dellpos, deltpos 
+  REAL(SP),INTENT(in) :: zpos, apos, fbhbpos, sbsspos, dellpos, deltpos
   REAL(SP),INTENT(in),OPTIONAL :: tpos
-  REAL(SP),INTENT(inout),DIMENSION(:) :: mass, lbol 
+  REAL(SP),INTENT(inout),DIMENSION(:) :: mass, lbol
   REAL(SP),INTENT(inout),DIMENSION(:,:) :: spec
 
-  INTEGER  :: zlo,fbhblo,sbsslo,delllo,deltlo,tlo
-  INTEGER  :: zi,fbhbi,sbssi,delli,delti,ti
-  REAL(SP) :: dz,dfbhb,dsbss,ddell,ddelt,dt,wght,w1,w2,w3,w4,w5,w6
+  INTEGER  :: zlo,alo,ahi,fbhblo,sbsslo,delllo,deltlo,tlo
+  INTEGER  :: zi,ai,fbhbi,sbssi,delli,delti,ti
+  REAL(SP) :: dz,da,dfbhb,dsbss,ddell,ddelt,dt,wght,w1,w2,wa,w3,w4,w5,w6
 
   !------------------------------------------------------------!
 
+  ! [a/Fe] index & differential (only interpolate if nafe > 1)
+  IF (nafe.EQ.1) THEN
+     alo = 1
+     ahi = 1
+     da  = 0.0
+  ELSE
+     alo = MAX(MIN(locate(afe_val,apos),nafe-1),1)
+     ahi = alo+1
+     da  = (apos-afe_val(alo)) / (afe_val(alo+1) - afe_val(alo))
+     da  = MAX(MIN(da,1.0),0.0)  ! no extrapolation (as in ztinterp)
+  ENDIF
 
   !interpolate to a single metallicity and a single time
   IF (PRESENT(tpos)) THEN
@@ -57,11 +72,11 @@ SUBROUTINE ZFINTERP(zpos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpos)
      delllo = MAX(MIN(locate(dell_legend,dellpos),ndell-1),1)
      ddell  = (dellpos - dell_legend(delllo)) / (dell_legend(delllo+1) - dell_legend(delllo))
 
-     ! 6) dell index & differential
+     ! 6) delt index & differential
      deltlo = MAX(MIN(locate(delt_legend,deltpos),ndelt-1),1)
      ddelt  = (deltpos - delt_legend(deltlo)) / (delt_legend(deltlo+1) - delt_legend(deltlo))
 
-     ! do the n-dimensional interpolation over 6 axes
+     ! do the n-dimensional interpolation over 6 (or 7, with [a/Fe]) axes
      mass = 0.
      lbol = 0.
      spec(:,1) = 0.
@@ -71,31 +86,35 @@ SUBROUTINE ZFINTERP(zpos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpos)
        DO zi=zlo,zlo+1
          ! weight for metallicity axis
          w2 = merge(1.-dz, dz, zi==zlo)
-         DO fbhbi=fbhblo,fbhblo+1
-            ! weight for fbhb axis
-            w3 = merge(1.-dfbhb, dfbhb, fbhbi==fbhblo)
-            DO sbssi=sbsslo,sbsslo+1
-               ! weight for sbss axis
-               w4 = merge(1.-dsbss, dsbss, sbssi==sbsslo)
-               DO delli=delllo,delllo+1
-                  ! weight for dell axis
-                  w5 = merge(1.-ddell, ddell, delli==delllo)
-                  DO delti=deltlo,deltlo+1
-                     ! weight for delt axis
-                     w6 = merge(1.-ddelt, ddelt, delti==deltlo)
-                     ! overall weight 
-                     wght = w1*w2*w3*w4*w5*w6
-                     ! add the contribution from this point, multiplied by the weight
-                     mass = mass + wght * mass_ssp_itp(ti, zi, fbhbi, sbssi, delli, delti)
-                     lbol = lbol + wght * lbol_ssp_itp(ti, zi, fbhbi, sbssi, delli, delti)
-                     spec(:,1) = spec(:,1) + wght * spec_ssp_itp(:, ti, zi, fbhbi, sbssi, delli, delti)
-                  ENDDO
-               ENDDO
-            ENDDO
+         DO ai=alo,ahi
+           ! weight for [a/Fe] axis (=1 if nafe=1)
+           wa = merge(1.-da, da, ai==alo)
+           DO fbhbi=fbhblo,fbhblo+1
+              ! weight for fbhb axis
+              w3 = merge(1.-dfbhb, dfbhb, fbhbi==fbhblo)
+              DO sbssi=sbsslo,sbsslo+1
+                 ! weight for sbss axis
+                 w4 = merge(1.-dsbss, dsbss, sbssi==sbsslo)
+                 DO delli=delllo,delllo+1
+                    ! weight for dell axis
+                    w5 = merge(1.-ddell, ddell, delli==delllo)
+                    DO delti=deltlo,deltlo+1
+                       ! weight for delt axis
+                       w6 = merge(1.-ddelt, ddelt, delti==deltlo)
+                       ! overall weight
+                       wght = w1*w2*wa*w3*w4*w5*w6
+                       ! add the contribution from this point, multiplied by the weight
+                       mass = mass + wght * mass_ssp_itp(ti, zi, ai, fbhbi, sbssi, delli, delti)
+                       lbol = lbol + wght * lbol_ssp_itp(ti, zi, ai, fbhbi, sbssi, delli, delti)
+                       spec(:,1) = spec(:,1) + wght * spec_ssp_itp(:, ti, zi, ai, fbhbi, sbssi, delli, delti)
+                    ENDDO
+                 ENDDO
+              ENDDO
+           ENDDO
          ENDDO
        ENDDO
      ENDDO
-     
+
   ELSE
 
       ! 1) metallicity index & differential
@@ -115,36 +134,40 @@ SUBROUTINE ZFINTERP(zpos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpos)
       delllo = MAX(MIN(locate(dell_legend,dellpos),ndell-1),1)
       ddell  = (dellpos - dell_legend(delllo)) / (dell_legend(delllo+1) - dell_legend(delllo))
 
-      ! 5) dell index & differential
+      ! 5) delt index & differential
       deltlo = MAX(MIN(locate(delt_legend,deltpos),ndelt-1),1)
       ddelt  = (deltpos - delt_legend(deltlo)) / (delt_legend(deltlo+1) - delt_legend(deltlo))
 
-      ! do the n-dimensional interpolation over 5 axes
+      ! do the n-dimensional interpolation over 5 (or 6, with [a/Fe]) axes
       mass = 0.
       lbol = 0.
       spec = 0.
       DO zi=zlo,zlo+1
         ! weight for metallicity axis
         w1 = merge(1.-dz, dz, zi==zlo)
-        DO fbhbi=fbhblo,fbhblo+1
-          ! weight for fbhb axis
-          w2 = merge(1.-dfbhb, dfbhb, fbhbi==fbhblo)
-          DO sbssi=sbsslo,sbsslo+1
-            ! weight for sbss axis
-            w3 = merge(1.-dsbss, dsbss, sbssi==sbsslo)
-            DO delli=delllo,delllo+1
-               ! weight for dell axis
-               w4 = merge(1.-ddell, ddell, delli==delllo)
-               DO delti=deltlo,deltlo+1
-                  ! weight for delt axis
-                  w5 = merge(1.-ddelt, ddelt, delti==deltlo)
-                  ! overall weight
-                  wght = w1*w2*w3*w4*w5
-                  ! add the contribution from this point, multiplied by the weight
-                  mass(:) = mass(:) + wght * mass_ssp_itp(:, zi, fbhbi, sbssi, delli, delti)
-                  lbol(:) = lbol(:) + wght * lbol_ssp_itp(:, zi, fbhbi, sbssi, delli, delti)
-                  spec(:,:) = spec(:,:) + wght * spec_ssp_itp(:, :, zi, fbhbi, sbssi, delli, delti)
-               ENDDO
+        DO ai=alo,ahi
+          ! weight for [a/Fe] axis (=1 if nafe=1)
+          wa = merge(1.-da, da, ai==alo)
+          DO fbhbi=fbhblo,fbhblo+1
+            ! weight for fbhb axis
+            w2 = merge(1.-dfbhb, dfbhb, fbhbi==fbhblo)
+            DO sbssi=sbsslo,sbsslo+1
+              ! weight for sbss axis
+              w3 = merge(1.-dsbss, dsbss, sbssi==sbsslo)
+              DO delli=delllo,delllo+1
+                 ! weight for dell axis
+                 w4 = merge(1.-ddell, ddell, delli==delllo)
+                 DO delti=deltlo,deltlo+1
+                    ! weight for delt axis
+                    w5 = merge(1.-ddelt, ddelt, delti==deltlo)
+                    ! overall weight
+                    wght = w1*wa*w2*w3*w4*w5
+                    ! add the contribution from this point, multiplied by the weight
+                    mass(:) = mass(:) + wght * mass_ssp_itp(:, zi, ai, fbhbi, sbssi, delli, delti)
+                    lbol(:) = lbol(:) + wght * lbol_ssp_itp(:, zi, ai, fbhbi, sbssi, delli, delti)
+                    spec(:,:) = spec(:,:) + wght * spec_ssp_itp(:, :, zi, ai, fbhbi, sbssi, delli, delti)
+                 ENDDO
+              ENDDO
             ENDDO
           ENDDO
         ENDDO
@@ -155,20 +178,24 @@ SUBROUTINE ZFINTERP(zpos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpos)
 END SUBROUTINE ZFINTERP
 
 
-SUBROUTINE ZFINTERP2D(fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass)
+SUBROUTINE ZFINTERP2D(aindx,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass)
 
-  !Linearly interpolate a grid of SSPs over 
+  !Linearly interpolate a grid of SSPs over
   ! fbhb (fbhbpos)
   ! sbss (sbsspos)
   ! dell (dellpos)
   ! delt (deltpos)
+  !returning the full metallicity grid at the [a/Fe] gridpoint aindx
+  !(as compute_zdep does for ztype=0,3 with pset%afeindx; no [a/Fe]
+  !interpolation here)
 
   USE sps_vars
   USE sps_utils, ONLY : locate, tsum, ndinterpolate
   IMPLICIT NONE
 
-  REAL(SP),INTENT(in) :: fbhbpos, sbsspos, dellpos, deltpos 
-  REAL(SP),INTENT(inout),DIMENSION(:,:) :: mass, lbol 
+  INTEGER, INTENT(in) :: aindx
+  REAL(SP),INTENT(in) :: fbhbpos, sbsspos, dellpos, deltpos
+  REAL(SP),INTENT(inout),DIMENSION(:,:) :: mass, lbol
   REAL(SP),INTENT(inout),DIMENSION(:,:,:) :: spec
 
   INTEGER  :: fbhblo,sbsslo,delllo,deltlo
@@ -176,6 +203,11 @@ SUBROUTINE ZFINTERP2D(fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass)
   REAL(SP) :: dfbhb,dsbss,ddell,ddelt,wght,w1,w2,w3,w4
 
   !------------------------------------------------------------!
+
+   IF (aindx.LT.1.OR.aindx.GT.nafe) THEN
+      WRITE(*,*) 'ZFINTERP2D ERROR: afe index outside of range',aindx
+      STOP
+   ENDIF
 
    ! 1) fbhb index & differential
    fbhblo = MAX(MIN(locate(fbhb_legend,fbhbpos),nfbhb-1),1)
@@ -189,11 +221,11 @@ SUBROUTINE ZFINTERP2D(fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass)
    delllo = MAX(MIN(locate(dell_legend,dellpos),ndell-1),1)
    ddell  = (dellpos - dell_legend(delllo)) / (dell_legend(delllo+1) - dell_legend(delllo))
 
-   ! 4) dell index & differential
+   ! 4) delt index & differential
    deltlo = MAX(MIN(locate(delt_legend,deltpos),ndelt-1),1)
    ddelt  = (deltpos - delt_legend(deltlo)) / (delt_legend(deltlo+1) - delt_legend(deltlo))
 
-   ! do the n-dimensional interpolation over 5 axes
+   ! do the n-dimensional interpolation over 4 axes
    mass = 0.
    lbol = 0.
    spec = 0.
@@ -212,13 +244,12 @@ SUBROUTINE ZFINTERP2D(fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass)
                ! overall weight
                wght = w1*w2*w3*w4
                ! add the contribution from this point, multiplied by the weight
-               mass(:,:) = mass(:,:) + wght * mass_ssp_itp(:, :, fbhbi, sbssi, delli, delti)
-               lbol(:,:) = lbol(:,:) + wght * lbol_ssp_itp(:, :, fbhbi, sbssi, delli, delti)
-               spec(:,:,:) = spec(:,:,:) + wght * spec_ssp_itp(:, :, :, fbhbi, sbssi, delli, delti)
+               mass(:,:) = mass(:,:) + wght * mass_ssp_itp(:, :, aindx, fbhbi, sbssi, delli, delti)
+               lbol(:,:) = lbol(:,:) + wght * lbol_ssp_itp(:, :, aindx, fbhbi, sbssi, delli, delti)
+               spec(:,:,:) = spec(:,:,:) + wght * spec_ssp_itp(:, :, :, aindx, fbhbi, sbssi, delli, delti)
             ENDDO
          ENDDO
       ENDDO
    ENDDO
 
 END SUBROUTINE ZFINTERP2D
-
