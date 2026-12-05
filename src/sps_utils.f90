@@ -375,9 +375,9 @@ MODULE SPS_UTILS
   END INTERFACE
 
   INTERFACE
-     SUBROUTINE ZTINTERP(zpos,spec,lbol,mass,tpos,zpow)
+     SUBROUTINE ZTINTERP(zpos,apos,spec,lbol,mass,tpos,zpow)
        USE sps_vars
-       REAL(SP),INTENT(in) :: zpos
+       REAL(SP),INTENT(in) :: zpos,apos
        REAL(SP),INTENT(in), OPTIONAL :: tpos,zpow
        REAL(SP),INTENT(inout),DIMENSION(:) :: mass, lbol
        REAL(SP),INTENT(inout),DIMENSION(:,:) :: spec
@@ -385,9 +385,9 @@ MODULE SPS_UTILS
   END INTERFACE
 
   INTERFACE 
-     SUBROUTINE ZFINTERP(zpos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpos)
+     SUBROUTINE ZFINTERP(zpos,apos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpos)
        USE sps_vars
-       REAL(SP),INTENT(in) :: zpos, fbhbpos, sbsspos, dellpos, deltpos 
+       REAL(SP),INTENT(in) :: zpos, apos, fbhbpos, sbsspos, dellpos, deltpos 
        REAL(SP),INTENT(in),OPTIONAL :: tpos
        REAL(SP),INTENT(inout),DIMENSION(:) :: mass, lbol 
        REAL(SP),INTENT(inout),DIMENSION(:,:) :: spec
@@ -395,8 +395,9 @@ MODULE SPS_UTILS
   END INTERFACE
 
   INTERFACE 
-     SUBROUTINE ZFINTERP2D(fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass)
+     SUBROUTINE ZFINTERP2D(aindx,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass)
        USE sps_vars
+       INTEGER, INTENT(in) :: aindx
        REAL(SP),INTENT(in) :: fbhbpos, sbsspos, dellpos, deltpos 
        REAL(SP),INTENT(inout),DIMENSION(:,:) :: mass, lbol 
        REAL(SP),INTENT(inout),DIMENSION(:,:,:) :: spec
