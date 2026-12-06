@@ -1,6 +1,5 @@
 SUBROUTINE MOD_HB(f_bhb,t,mini,mact,logl,logt,logg,phase, &
-     wght,hb_wght,nmass,hbtime,macthb,minihb,loglhb,logthb,logghb,mchb, &
-     yhb,zhb,timehb)
+     wght,hb_wght,nmass,hbtime,npts_hb,macthb,loglhb,logthb,logghb,whb)
 
   !routine to modify the horizontal branch to include bluer 
   !stars.  The fiducial HB stars are identified and then a fraction
@@ -21,9 +20,11 @@ SUBROUTINE MOD_HB(f_bhb,t,mini,mact,logl,logt,logg,phase, &
 
   REAL(SP), INTENT(inout), DIMENSION(nt,nm) :: mini,mact,&
        logl,logt,logg,phase
-  REAL(SP), INTENT(inout), DIMENSION(nt_dro,nm_dro) :: macthb,&
-       minihb,loglhb,logthb,logghb,mchb,yhb,zhb
-  REAL(SP), INTENT(inout), DIMENSION(nt_dro) :: timehb
+  !DRO3 blue-HB point set for the chosen composition (see sps_setup.f90 and
+  !ISOCHRONES/DRO3/format_dro3_steady.py): npts_hb points, each an original
+  !DRO3 model, with weights whb (sum = 1) proportional to p(track)*dt
+  INTEGER, INTENT(in) :: npts_hb
+  REAL(SP), INTENT(in), DIMENSION(nm_dro) :: macthb,loglhb,logthb,logghb,whb
   REAL(SP), INTENT(inout), DIMENSION(nm) :: wght
   REAL(SP), DIMENSION(nm) :: tphase=0.0
   INTEGER, INTENT(inout), DIMENSION(nt) :: nmass
@@ -34,9 +35,9 @@ SUBROUTINE MOD_HB(f_bhb,t,mini,mact,logl,logt,logg,phase, &
   !number of blue HB to add per HB star
   !(not important b/c their total weight remains fixed)
   INTEGER, PARAMETER :: nhb=10
-  INTEGER :: j, i, k, jrel=0, flip=0, tnhb, w_ind, nhbj
-  REAL(SP) :: tgrad=0.,hblum=-999.,minteff=1E6,mint,maxt,mzams,lzams,azams,tnow
-  REAL(SP) :: hb_wght0, hb_wght1, hb_wght_f0, hb_wght_f1, mhbmax
+  INTEGER :: j, i, k, flip=0, tnhb
+  REAL(SP) :: tgrad=0.,hblum=-999.,minteff=1E6
+  REAL(SP) :: hb_wght0, hb_wght_f0, hb_wght_f1, mhbmax
   !tolerance on initial mass for a phase 3-6 point to count as part of the
   !current HB/AGB/post-AGB population (see mhbmax below)
   REAL(SP), PARAMETER :: dm_hb=2E-3
@@ -46,14 +47,10 @@ SUBROUTINE MOD_HB(f_bhb,t,mini,mact,logl,logt,logg,phase, &
   !---------------------------------------------------------------!
   !---------------------------------------------------------------!
 
-  mint = hbtime-0.025
-  maxt = hbtime+0.025
-
   hblum    = -999.
   flip     = 0
   hb_wght  = 0.
   hb_wght0 = 0.
-  hb_wght1 = 0.
   tphase   = phase(t,:)
 
   !we need to count the total number of HB stars in 
@@ -147,87 +144,53 @@ SUBROUTINE MOD_HB(f_bhb,t,mini,mact,logl,logt,logg,phase, &
 
    ELSE IF (isoc_type.EQ.'bsti'.OR.isoc_type.EQ.'mist') THEN
 
-      !Blue HB stars have to be old
-      !here, we're adding one additional BHB stars per CHeB star
-      !we're also putting the original BHB star to the RC, so that
-      !if f_bhb is small, then the actual BHB contribution is small
-      !if f_bhb<1E-4, then the default MIST BHB is used
+      !Blue HB stars have to be old (hbtime >= bhb_sbs_time);
+      !if f_bhb<1E-4, then the default MIST HB is used
       do_mod = f_bhb.GT.1E-4.AND.hbtime.GE.bhb_sbs_time
+
+      !the DRO3 blue HB needs a MIST HB population to replace
+      do_mod = do_mod.AND.hb_wght0.GT.0.0.AND.npts_hb.GT.0.AND.mhbmax.GT.0.0
 
       IF (do_mod) THEN
 
-         !The stars in the DRO3 isochrones aren't all going to have counterparts in the MIST isochrones that they can
-         !be "linked" to, because they span different parameter spaces (by design).  The DRO3 isochrones ONLY cover stars with
-         !envelope masses smaller than that required to reach the thermally pulsing AGB stage.  And since the helium core
-         !mass is essentially a constant, this restricts the resultant total stellar masses (core+envelope) to < ~1 Msun.
-         !In addition, the DRO3 isochrones are sorted by age since the zero age horizontal branch (ZAHB), rather than 
-         !absolute age.  This is a problem for us because we need to know the absolute age to know where to insert them
-         !into the existing MIST isochrones.
-
-         !This means we have to use a (non-ideal) approach of analytically estimating the main-sequence lifetime of each 
-         !evolutionary track using the information we do have.  I take the simple approach of using a scaling relation 
-         !where age = 10 Gyr * (M/Msun)**-2.5
-
-         !We also need to know how to weight the different evolutionary tracks. What we would like to do is inform our choices 
-         !on the weights based on the initial mass function, just like FSPS does with the basic isochrones. However, this is not 
-         !a simple procedure because the DRO3 isochrones contain no information about the initial masses of the stars.  We have to 
-         !make some assumptions about the relationship between the ZAHB mass and the ZAMS mass.  According to the DRO3 paper, stars 
-         !lose between 0.1-0.3 Msun over the full duration of the RGB phase.  Then, if we just make a simple assumption of an average 
-         !mass loss of 0.2 solar masses, we can estimate the initial mass.
-
-         !We also need to be a bit careful because we can no longer have a direct relationship between the number of stars in the
-         !default isochrones and those in the DRO3 isochrones.
-
-         ! DO j=2,nm
-         !    logt(t,j) = minteff                     ! this moves the original HB stars to the red cloud
-         ! ENDDO
-
-         !loop through all of the indices on the new DRO3 isochrones
-         nhbj=0
-         DO jrel=1,nm_dro
-            DO k=1,nt_dro
-               !do not add a new HB star if the isochrones have no data for this j index
-               IF (macthb(k,jrel).EQ.0.0) CYCLE
-               !do not add a new HB star if time is not within this age bin
-               IF (timehb(k).LT.mint.OR.timehb(k).GT.maxt) CYCLE  
-
-               !update number of stars in the isochrone
-               nmass(t) = nmass(t)+1
-               !add blue HB stars (their mass and Lbol are now linked to the DRO3 isochrones)
-               mini(t,nmass(t))  = minihb(k,jrel)      ! estimate the initial mass using the prescription described above
-               mact(t,nmass(t))  = macthb(k,jrel)      ! take actual mass directly from the DRO3 isochrones
-               logl(t,nmass(t))  = loglhb(k,jrel)      ! do the same for logL
-               logt(t,nmass(t))  = logthb(k,jrel)      ! and for logTeff
-               logg(t,nmass(t))  = logghb(k,jrel)      ! and for logg
-               phase(t,nmass(t)) = 8.0                 ! FSPS default
-               nhbj = nhbj + 1                         ! keep track of how many new stars have been added
-
-               !find the weight of the closest existing mass bin (as the bins are meant to represent the entire range between -deltaM to +deltaM)
-               !this will only be used to consider the *relative* weighting of these stars with respect to each other; the *absolute* scale will
-               !be determined later
-               w_ind = MINLOC(ABS(mini(t,1:nmass(t)-nhbj)-mini(t,nmass(t))),1)
-               wght(nmass(t)) = wght(w_ind)
-               hb_wght1 = hb_wght1 + wght(nmass(t))
-            ENDDO
+         !Steady-state blue HB from the DRO3 tracks (Dorman, Rood & O'Connell 1993).
+         !The tracks last ~0.1-0.25 Gyr from the ZAHB, much less than one isochrone
+         !age bin, so the HB + post-HB population at any (old) isochrone age is in
+         !steady state: by the fuel-consumption theorem the number of stars at each
+         !point of a track is proportional to the time spent there. The point set
+         !(every original DRO3 model of the blue tracks, weights whb = p(track)*dt,
+         !summing to 1) is therefore the same at every age >= bhb_sbs_time, and no
+         !absolute ages or initial masses are needed. f_bhb of the MIST HB/AGB/
+         !post-AGB stars (weight hb_wght0) are replaced by this population with the
+         !same number of stars.
+         IF (nmass(t)+npts_hb.GT.nm) THEN
+            WRITE(*,*) 'MOD_HB ERROR: number of mass points GT nm', nmass(t)+npts_hb, nm
+            STOP
+         ENDIF
+         DO k=1,npts_hb
+            nmass(t) = nmass(t)+1
+            !the HB stars descend from stars with the current HB initial mass;
+            !using it keeps MAXVAL(mini) and the masscut test unchanged
+            mini(t,nmass(t))  = mhbmax - dm_hb
+            mact(t,nmass(t))  = macthb(k)
+            logl(t,nmass(t))  = loglhb(k)
+            logt(t,nmass(t))  = logthb(k)
+            logg(t,nmass(t))  = logghb(k)
+            phase(t,nmass(t)) = 8.0
+            wght(nmass(t))    = f_bhb*hb_wght0*whb(k)
          ENDDO
 
       ENDIF
 
-      !the weights now also need to be modified based on 2 factors:
-      ! 1. the relative total weights of horizontal branch stars from the original isochrones (hb_wght0) and the DRO3 ones (hb_wght1)
-      ! 2. the f_bhb parameter, which should decide the relative weighting of the two populations
-
+      !reduce the original MIST HB/AGB/post-AGB stars by (1-f_bhb) and
+      !count the total HB weight (original + blue HB)
       hb_wght_f0 = 0.
       hb_wght_f1 = 0.
-
-      !loop through all of the indices on the MIST isochrones
-      DO j=1,nm
+      DO j=1,nmass(t)
          IF (phase(t,j).GE.3.0.AND.phase(t,j).LE.6.0.AND.mini(t,j).LE.mhbmax) THEN 
-            !modify the weights of the original HB/AGB/PAGB stars
             IF (do_mod) wght(j) = (1-f_bhb)*wght(j)
             hb_wght_f0 = hb_wght_f0 + wght(j)
          ELSE IF (phase(t,j).EQ.8.0) THEN
-            IF (do_mod) wght(j) = f_bhb*hb_wght0/hb_wght1*wght(j)
             hb_wght_f1 = hb_wght_f1 + wght(j)
          ENDIF
       ENDDO
