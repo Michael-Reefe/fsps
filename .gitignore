@@ -1,9 +1,14 @@
 *.o
 *.mod
 *.exe
+*.log
+*.bak
 .DS_Store
 nr
 SPECTRA/CKC14/*
+SPECTRA/BT-Settl/validation
+SPECTRA/Hot_spectra/validation
+_old*
 OUTPUTS/*
 CodeToDo.txt
 runsps.f90
@@ -11,3 +16,6 @@ metalml.f90
 colorteff.f90
 bytype.f90
 Makefile.prv
+SPECTRA/husser_hires_urls.txt
+__pycache__/
+ISOCHRONES/DRO3/validation

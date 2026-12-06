@@ -93,7 +93,7 @@ MODULE SPS_VARS
 ! note: setting this flag=1 requires lots of memory
 ! check with a developer before attempting to use this feature
 #ifndef AFE_FLAG
-#define AFE_FLAG 0
+#define AFE_FLAG 1
 #endif
   
 !------set the dust emission model------!
@@ -319,10 +319,10 @@ MODULE SPS_VARS
   INTEGER, PARAMETER :: nafe=1
 #endif
 
-  !DRO3 isochrone parameters (used in conjunction with the standard isochrones)
+  !DRO3 blue-HB point sets (Dorman, Rood & O'Connell 1993 tracks in steady
+  !state; see ISOCHRONES/DRO3/format_dro3_steady.py), used with fbhb>0
   REAL(SP), PARAMETER :: zsol_dro=0.0169
-  INTEGER, PARAMETER :: nt_dro=16
-  INTEGER, PARAMETER :: nm_dro=500
+  INTEGER, PARAMETER :: nm_dro=2500   !max points per composition
   INTEGER, PARAMETER :: nz_dro=8
 
   !flag indicating type of spectral library to use
@@ -399,11 +399,13 @@ MODULE SPS_VARS
 #elif (BTSETTL)
   REAL(SP), PARAMETER :: zsol_spec = 0.0134
   CHARACTER(7), PARAMETER :: spec_type = 'btsettl'
-  !BT-Settl is gridded onto the (former BaSeL) logt/logg grid, which is
+  !BT-Settl is stored on its native (log Teff, logg) grid (union over
+  !metallicity of the model Teff and logg values; empty nodes are zero),
   !read from SPECTRA/BT-Settl/logt.dat and logg.dat
-  INTEGER, PARAMETER :: ndim_logt=68, ndim_logg=19
+  !(written by SPECTRA/format_btsettl_husser_alpha0.py)
+  INTEGER, PARAMETER :: ndim_logt=158, ndim_logg=14
   INTEGER, PARAMETER :: nzinit=7
-  INTEGER, PARAMETER :: nspec=5547
+  INTEGER, PARAMETER :: nspec=14236
   !BT-Settl (and all of the hot-star libraries) are [a/Fe]=0 only;
   !alpha variations are handled with response functions when fitting.
   INTEGER, PARAMETER :: nafeinit=1
@@ -458,9 +460,9 @@ MODULE SPS_VARS
 #endif
   !number of WR spectra
 #if (POWR)
-  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=5547, nzwr=4
+  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=14236, nzwr=4
 #elif (BROWN)
-  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=5547, nzwr=4
+  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=14236, nzwr=4
 #else
   INTEGER, PARAMETER :: ndim_wr=12, nlamwr=1963, nzwr=5
 #endif
@@ -475,24 +477,24 @@ MODULE SPS_VARS
   INTEGER, PARAMETER :: nzwmb=6, nspec_wmb=5547
   CHARACTER(8), PARAMETER :: hot_spec_type = 'tlustyob'
 #elif (POWR)
-  INTEGER, PARAMETER :: ndim_wmb_logt=42,ndim_wmb_logg=12
-  INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=5547
+  INTEGER, PARAMETER :: ndim_wmb_logt=47,ndim_wmb_logg=13
+  INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=14236
   CHARACTER(4), PARAMETER :: hot_spec_type = 'powr'
 #elif (BROWN)
   INTEGER, PARAMETER :: ndim_wmb_logt=47,ndim_wmb_logg=27
-  INTEGER, PARAMETER :: nzwmb=3, nspec_wmb=5547
+  INTEGER, PARAMETER :: nzwmb=3, nspec_wmb=14236
   CHARACTER(5), PARAMETER :: hot_spec_type = 'brown'
 #elif (LEITH)
   INTEGER, PARAMETER :: ndim_wmb_logt=20,ndim_wmb_logg=8
-  INTEGER, PARAMETER :: nzwmb=5, nspec_wmb=5547
+  INTEGER, PARAMETER :: nzwmb=5, nspec_wmb=14236
   CHARACTER(9), PARAMETER :: hot_spec_type = 'leitherer'
 #endif 
 
 #if (BROWN)
   INTEGER, PARAMETER :: ndim_wmb_logt2=20,ndim_wmb_logg2=8
-  INTEGER, PARAMETER :: nzwmb2=5, nspec_wmb2=5547
-  INTEGER, PARAMETER :: ndim_wmb_logt3=42,ndim_wmb_logg3=12
-  INTEGER, PARAMETER :: nzwmb3=4, nspec_wmb3=5547
+  INTEGER, PARAMETER :: nzwmb2=5, nspec_wmb2=14236
+  INTEGER, PARAMETER :: ndim_wmb_logt3=47,ndim_wmb_logg3=13
+  INTEGER, PARAMETER :: nzwmb3=4, nspec_wmb3=14236
 #else
   INTEGER, PARAMETER :: ndim_wmb_logt2=0,ndim_wmb_logg2=0
   INTEGER, PARAMETER :: nzwmb2=0, nspec_wmb2=0
@@ -683,6 +685,10 @@ MODULE SPS_VARS
   !      allocatable arrays.
   ! REAL(KIND(1.0)), DIMENSION(nspec,nz,nafe,ndim_logt,ndim_logg) :: speclib=0.
   REAL(KIND(1.0)), ALLOCATABLE :: speclib(:,:,:,:,:)
+  !length of speclib's [a/Fe] axis: a spectral library without an [a/Fe] grid
+  !(nafeinit=1, e.g. BT-Settl) is stored once, not once per isochrone [a/Fe]
+  !(with AFE_FLAG=1 that would be 5 identical copies, ~8 GB at nspec=14236)
+  INTEGER, PARAMETER :: nafespec = MIN(nafe, nafeinit)
 
   !arrays for the WMBasic grid
   REAL(SP), DIMENSION(ndim_wmb_logt) :: wmb_logt=0.
@@ -783,26 +789,28 @@ MODULE SPS_VARS
   REAL(SP), ALLOCATABLE :: agndust_spec(:,:)
 
   !arrays for the isochrone data
-  REAL(SP), DIMENSION(nz,nafe,nt,nm) :: mact_isoc=0.,logl_isoc=0.,&
-       logt_isoc=0.,logg_isoc=0.,ffco_isoc=0.,phase_isoc=0.,&
-       mini_isoc=0.,lmdot_isoc=0.
-  !arrays for the DRO3 isochrone data
-  REAL(SP), DIMENSION(nz_dro,nt_dro,nm_dro) :: mact_dro=0.,mini_dro=0.,&
-       logl_dro=0.,logt_dro=0.,logg_dro=0.,mc_dro=0.,y_dro=0.,z_dro=0.
+  !(nz,nafe,nt,nm); allocatable because with AFE_FLAG=1 (nafe=5) these are
+  !~2.8 GB, too large for static arrays (allocated in sps_setup)
+  REAL(SP), ALLOCATABLE, DIMENSION(:,:,:,:) :: mact_isoc,logl_isoc,&
+       logt_isoc,logg_isoc,ffco_isoc,phase_isoc,mini_isoc,lmdot_isoc
+  !arrays for the DRO3 blue-HB point sets: one row per original DRO3 model,
+  !w_dro = p(track)*dt normalised to 1 per composition
+  REAL(SP), DIMENSION(nz_dro,nm_dro) :: mact_dro=0.,logl_dro=0.,&
+       logt_dro=0.,logg_dro=0.,w_dro=0.
+  INTEGER, DIMENSION(nz_dro) :: npts_dro=0
 
   !arrays holding the number of mass elements for each isochrone,
   !the age of each isochrone, and the metallicity of each isochrone
   INTEGER, DIMENSION(nz,nafe,nt)  :: nmass_isoc=0
-  INTEGER, DIMENSION(nz_dro,nt_dro) :: nmass_dro=0
   REAL(SP), DIMENSION(nz,nafe,nt) :: timestep_isoc=0.
-  REAL(SP), DIMENSION(nz_dro,nt_dro) :: timestep_dro=0.
   REAL(SP), DIMENSION(nz)    :: zlegend=-99.
   REAL(SP), DIMENSION(nzinit):: zlegendinit=-99.
   REAL(SP), DIMENSION(nz_dro) :: zlegend_dro=-99.
   REAL(SP), DIMENSION(nz_dro) :: ylegend_dro=-99.
 
   !arrays for the full Z-dep SSP spectra
-  REAL(SP), DIMENSION(nspec,ntfull,nz,nafe) :: spec_ssp_zz=0.
+  !(nspec,ntfull,nz,nafe); allocated in sps_setup
+  REAL(SP), ALLOCATABLE, DIMENSION(:,:,:,:) :: spec_ssp_zz
   REAL(SP), DIMENSION(ntfull,nz,nafe)       :: mass_ssp_zz=0.,lbol_ssp_zz=0.
   REAL(SP), DIMENSION(ntfull)               :: time_full=0.
 
@@ -814,9 +822,9 @@ MODULE SPS_VARS
  
   INTEGER, PARAMETER :: nfbhb=8, nsbss=1, ndell=1, ndelt=1
   REAL(SP), DIMENSION(nfbhb) :: fbhb_legend = (/ 0., 0.01, 0.03, 0.05, 0.1, 0.3, 0.5, 1.0 /)
-  REAL(SP), DIMENSION(nsbss) :: sbss_legend = (/ 0., /)
-  REAL(SP), DIMENSION(ndell) :: dell_legend = (/ 0., /)
-  REAL(SP), DIMENSION(ndelt) :: delt_legend = (/ 0., /)
+  REAL(SP), DIMENSION(nsbss) :: sbss_legend = (/ 0. /)
+  REAL(SP), DIMENSION(ndell) :: dell_legend = (/ 0. /)
+  REAL(SP), DIMENSION(ndelt) :: delt_legend = (/ 0. /)
 
   !array for ssp weights
   REAL(SP), DIMENSION(ntfull,nz) :: weight_ssp=0.

@@ -21,7 +21,7 @@ SUBROUTINE SPS_SETUP(zin)
   CHARACTER(6) :: zstype
   CHARACTER(5) :: zstype5
   CHARACTER(1) :: zstype1
-  REAL(SP) :: dumr1,d1,d2,logage,droage,x,a,zero=0.0,d,one=1.0,dz,dlam,junk
+  REAL(SP) :: dumr1,d1,d2,logage,x,a,zero=0.0,d,one=1.0,dz,dlam,junk
   CHARACTER(5), DIMENSION(nz) :: zlegend_str=''
   CHARACTER(5), DIMENSION(nzinit) :: zlegend_str2=''
   CHARACTER(5), DIMENSION(nz_xrb) :: zz_str_xrb=''
@@ -69,6 +69,18 @@ SUBROUTINE SPS_SETUP(zin)
   !---------------------------------------------------------------!
   !---------------------------------------------------------------!
 
+
+  !isochrone and full SSP arrays (allocatable: large when AFE_FLAG=1)
+  IF (.NOT.ALLOCATED(mact_isoc)) THEN
+     ALLOCATE(mact_isoc(nz,nafe,nt,nm),logl_isoc(nz,nafe,nt,nm),&
+          logt_isoc(nz,nafe,nt,nm),logg_isoc(nz,nafe,nt,nm),&
+          ffco_isoc(nz,nafe,nt,nm),phase_isoc(nz,nafe,nt,nm),&
+          mini_isoc(nz,nafe,nt,nm),lmdot_isoc(nz,nafe,nt,nm))
+     ALLOCATE(spec_ssp_zz(nspec,ntfull,nz,nafe))
+  ENDIF
+  mact_isoc=0.; logl_isoc=0.; logt_isoc=0.; logg_isoc=0.
+  ffco_isoc=0.; phase_isoc=0.; mini_isoc=0.; lmdot_isoc=0.
+  spec_ssp_zz=0.
 
   allocate(speclibinit(nspec,nzinit,nafeinit,ndim_logt,ndim_logg))
   speclibinit=0.
@@ -303,7 +315,7 @@ SUBROUTINE SPS_SETUP(zin)
      ENDDO
      CLOSE(91)
   ELSE IF (spec_type.EQ.'btsettl') THEN
-     !BT-Settl is gridded on the former BaSeL3.1 logt/logg grid
+     !BT-Settl native (log Teff, logg) grid
      OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/logt.dat',&
            STATUS='OLD',iostat=stat,ACTION='READ')
      DO i=1,ndim_logt
@@ -374,14 +386,15 @@ SUBROUTINE SPS_SETUP(zin)
 
   CLOSE(93)
 
-  ALLOCATE(speclib(nspec,nz,nafe,ndim_logt,ndim_logg))
+  ALLOCATE(speclib(nspec,nz,nafespec,ndim_logt,ndim_logg))
   speclib = 0.0
 
   !interpolate the input spectral library to the isochrone grid
   !notice that we're interpolating at fixed Z/Zsol even in cases
   !where the isochrones and spectra might have different Zsol. This might
   !in fact be the best thing to do.  Either way, its not ideal.
-  DO aa=1,nafe
+  !(the [a/Fe] axis of speclib has length nafespec = MIN(nafe,nafeinit))
+  DO aa=1,nafespec
      DO z=1,nz
 
         i1 = MIN(MAX(locate(LOG10(zlegendinit/zsol_spec),&
@@ -1132,68 +1145,52 @@ SUBROUTINE SPS_SETUP(zin)
 
   ENDIF
 
+  !read in the DRO3 (Dorman, Rood & O'Connell 1993) blue-HB point sets: every
+  !model of the blue DRO3 tracks with steady-state weights p(track)*dt
+  !(written by ISOCHRONES/DRO3/format_dro3_steady.py)
   DO z=1,nz_dro
 
    WRITE(zstype1, '(I1)') z-1
-
-   !read in the Dorman, Rood, & O'Connell 1993 (DRO3) isochrones for extreme horizontal branch stars
-   n_isoc_dro = 0
-   OPEN(97, FILE=TRIM(SPS_HOME)//'/ISOCHRONES/DRO3/isoc_comp'//zstype1//'_resamp.dat',STATUS='OLD',&
+   OPEN(97, FILE=TRIM(SPS_HOME)//'/ISOCHRONES/DRO3/dro3_comp'//zstype1//'_steady.dat',STATUS='OLD',&
        IOSTAT=stat,ACTION='READ')
-
    IF (stat.NE.0) THEN
-      WRITE(*,*) 'SPS_SETUP ERROR: DRO3 isochrone file cannot be opened'
+      WRITE(*,*) 'SPS_SETUP ERROR: DRO3 file dro3_comp'//zstype1//'_steady.dat cannot be opened'
       STOP
    ENDIF
 
+   n_isoc_dro = 0
    DO i=1,nlines
-
       READ(97,*,IOSTAT=stat) char
       IF (stat.NE.0) GOTO 30
-
-      IF (char.EQ.'#') THEN
-         m = 1
-
-      ELSE
-         IF (m.EQ.1) n_isoc_dro = n_isoc_dro + 1
-         IF (n_isoc_dro.GT.nt_dro) THEN
-            WRITE(*,*) 'SPS_SETUP ERROR: number of DRO3 isochrones GT nt_dro',n_isoc_dro,nt_dro
-            STOP
-         ENDIF
-         BACKSPACE(97)
-
-         IF (m.GT.nm_dro) THEN
-            WRITE(*,*) 'SPS_SETUP ERROR: number of mass points GT nm_dro'
-            STOP
-         ENDIF
-
-         READ(97,*,IOSTAT=stat) droage,mact_dro(z,n_isoc_dro,m),&
-              mc_dro(z,n_isoc_dro,m),junk,mini_dro(z,n_isoc_dro,m),&
-              logl_dro(z,n_isoc_dro,m),logt_dro(z,n_isoc_dro,m),junk,&
-              logg_dro(z,n_isoc_dro,m),junk,junk,y_dro(z,n_isoc_dro,m),&
-              junk,z_dro(z,n_isoc_dro,m),junk,junk
-         IF (stat.NE.0) GOTO 30
-
-         IF (m.EQ.1) timestep_dro(z,n_isoc_dro) = droage
-         nmass_dro(z,n_isoc_dro) = nmass_dro(z,n_isoc_dro)+1
-
-         m = m + 1
+      IF (char.EQ.'#') CYCLE
+      BACKSPACE(97)
+      n_isoc_dro = n_isoc_dro + 1
+      IF (n_isoc_dro.GT.nm_dro) THEN
+         WRITE(*,*) 'SPS_SETUP ERROR: number of DRO3 points GT nm_dro',z-1,nm_dro
+         STOP
       ENDIF
-
+      !columns: track Mzahb Menv age_zahb dt weight Yc logL logT logg logR Msh logTc logrhoc Y Z
+      READ(97,*,IOSTAT=stat) junk,mact_dro(z,n_isoc_dro),junk,junk,junk,&
+           w_dro(z,n_isoc_dro),junk,logl_dro(z,n_isoc_dro),logt_dro(z,n_isoc_dro),&
+           logg_dro(z,n_isoc_dro)
+      IF (stat.NE.0) THEN
+         WRITE(*,*) 'SPS_SETUP ERROR: bad line in DRO3 file for comp',z-1
+         STOP
+      ENDIF
    ENDDO
-
-   WRITE(*,*) 'SPS_SETUP ERROR: didnt finish reading in the isochrones!'
+   WRITE(*,*) 'SPS_SETUP ERROR: didnt finish reading the DRO3 file for comp',z-1
    STOP
 
 30 CONTINUE
    CLOSE(97)
-
-   !the DRO3 files hold 10-14 isochrones each; nt_dro is the array size
-   !(overflow is caught while reading, above)
-   IF (n_isoc_dro.LT.1) THEN
-      WRITE(*,*) 'SPS_SETUP ERROR: no DRO3 isochrones read for comp',z-1
+   npts_dro(z) = n_isoc_dro
+   IF (npts_dro(z).LT.1.OR.ABS(SUM(w_dro(z,1:npts_dro(z)))-1.0).GT.1E-3) THEN
+      WRITE(*,*) 'SPS_SETUP ERROR: DRO3 comp',z-1,' has',npts_dro(z),&
+           ' points with total weight',SUM(w_dro(z,1:npts_dro(z)))
       STOP
    ENDIF
+   !renormalise exactly (the file stores 6 significant digits)
+   w_dro(z,1:npts_dro(z)) = w_dro(z,1:npts_dro(z))/SUM(w_dro(z,1:npts_dro(z)))
 
   ENDDO
 

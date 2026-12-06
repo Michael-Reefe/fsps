@@ -16,7 +16,7 @@ SUBROUTINE GETSPEC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,spec)
   REAL(SP), INTENT(inout), DIMENSION(nspec) :: spec  
   REAL(SP), DIMENSION(nspec) :: ispec
   REAL(SP) :: t,u,r2,test1,test2,test3,test4,loggi,teffi,rwr,twr,logt_cut,logg_cut
-  INTEGER  :: klo,jlo,mlo,flag
+  INTEGER  :: klo,jlo,mlo,flag,iafe
   LOGICAL  :: brown_alt
 
   !---------------------------------------------------------------!
@@ -24,6 +24,8 @@ SUBROUTINE GETSPEC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,spec)
 
   spec  = tiny_number
   ispec = tiny_number
+  ![a/Fe] index into speclib (length nafespec; 1 for libraries without an [a/Fe] grid)
+  iafe  = MIN(pset%afeindx,nafespec)
   flag  = 0
   logt_cut = MAX(wmb_logt(1),logt_wmb_hot)
   logg_cut = MAX(wmb_logg(1),logg_wmb_hot)
@@ -399,10 +401,10 @@ SUBROUTINE GETSPEC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,spec)
      u   = (loggi-speclib_logg(klo))/(speclib_logg(klo+1)-speclib_logg(klo))
      u   = MIN(MAX(u,0.0),1.0) !no extrapolation
 
-     test1 = speclib(whlam5000,pset%zmet,pset%afeindx,jlo,klo)
-     test2 = speclib(whlam5000,pset%zmet,pset%afeindx,jlo+1,klo)
-     test3 = speclib(whlam5000,pset%zmet,pset%afeindx,jlo,klo+1)
-     test4 = speclib(whlam5000,pset%zmet,pset%afeindx,jlo+1,klo+1)
+     test1 = speclib(whlam5000,pset%zmet,iafe,jlo,klo)
+     test2 = speclib(whlam5000,pset%zmet,iafe,jlo+1,klo)
+     test3 = speclib(whlam5000,pset%zmet,iafe,jlo,klo+1)
+     test4 = speclib(whlam5000,pset%zmet,iafe,jlo+1,klo+1)
      
      !if all four components are zero, set the flag to zero
      IF ((test1.LE.tiny30.AND.test2.LE.tiny30.AND.&
@@ -420,18 +422,18 @@ SUBROUTINE GETSPEC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,spec)
              pset%zmet,logt,loggi,INT(phase),LOG10(wght*lbol)
 
         !this is a very crude hack.  just pick one of the spectra
-        IF (test1.GT.tiny30) ispec = speclib(:,pset%zmet,pset%afeindx,jlo,klo)
-        IF (test2.GT.tiny30) ispec = speclib(:,pset%zmet,pset%afeindx,jlo+1,klo)
-        IF (test3.GT.tiny30) ispec = speclib(:,pset%zmet,pset%afeindx,jlo,klo+1)
-        IF (test4.GT.tiny30) ispec = speclib(:,pset%zmet,pset%afeindx,jlo+1,klo+1)
+        IF (test1.GT.tiny30) ispec = speclib(:,pset%zmet,iafe,jlo,klo)
+        IF (test2.GT.tiny30) ispec = speclib(:,pset%zmet,iafe,jlo+1,klo)
+        IF (test3.GT.tiny30) ispec = speclib(:,pset%zmet,iafe,jlo,klo+1)
+        IF (test4.GT.tiny30) ispec = speclib(:,pset%zmet,iafe,jlo+1,klo+1)
 
      ELSE
 
         !bilinear interpolation
-        ispec = (1-t)*(1-u)*speclib(:,pset%zmet,pset%afeindx,jlo,klo) + &
-             t*(1-u)*speclib(:,pset%zmet,pset%afeindx,jlo+1,klo) + &
-             t*u*speclib(:,pset%zmet,pset%afeindx,jlo+1,klo+1) + &
-             (1-t)*u*speclib(:,pset%zmet,pset%afeindx,jlo,klo+1)
+        ispec = (1-t)*(1-u)*speclib(:,pset%zmet,iafe,jlo,klo) + &
+             t*(1-u)*speclib(:,pset%zmet,iafe,jlo+1,klo) + &
+             t*u*speclib(:,pset%zmet,iafe,jlo+1,klo+1) + &
+             (1-t)*u*speclib(:,pset%zmet,iafe,jlo,klo+1)
 
      ENDIF
 
