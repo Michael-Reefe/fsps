@@ -83,7 +83,8 @@ SUBROUTINE ADD_DUST(pset,csp1,csp2,specdust,mdust,ncsp1,ncsp2,nebdust)
    IF (pset%frac_obrun.GT.tiny_number.AND.pset%frac_obrun.LT.1.0) THEN
       IF (pset%dust1.GT.tiny_number.OR.pset%dust2.GT.tiny_number.OR.pset%dust3.GT.tiny_number.OR.dust_type.EQ.3) THEN
          IF (nebemlineinspec.EQ.1.AND.add_neb_emission.EQ.1) THEN
-           WRITE(*,*) 'ADD_DUST ERROR: dust attenuation is not implemented for 0 < frac_obrun < 1 if the emission lines are added to the spectra directly.'
+           WRITE(*,*) 'ADD_DUST ERROR: dust attenuation is not implemented for '//&
+                '0 < frac_obrun < 1 if the emission lines are added to the spectra directly.'
            STOP
          ENDIF
       ENDIF
