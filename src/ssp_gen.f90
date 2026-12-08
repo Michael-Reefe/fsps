@@ -235,7 +235,8 @@ SUBROUTINE SSP_GEN(pset,mass_ssp,lbol_ssp,spec_ssp)
         IF (pset%fbhb.GT.0.0.OR.pset%sbss.GT.1E-3) &
              CALL MOD_HB(pset%fbhb,i,mini,mact,logl,logt,logg,phase,&
              wght,hb_wght,nmass,time(i),&
-          npts_dro(pset%bhbcomp),mact_dro(pset%bhbcomp,:),logl_dro(pset%bhbcomp,:),logt_dro(pset%bhbcomp,:),logg_dro(pset%bhbcomp,:),w_dro(pset%bhbcomp,:))
+          npts_dro(pset%bhbcomp),mact_dro(pset%bhbcomp,:),logl_dro(pset%bhbcomp,:),&
+          logt_dro(pset%bhbcomp,:),logg_dro(pset%bhbcomp,:),w_dro(pset%bhbcomp,:))
         !were blue HB points added (and the low-mass phases 3-6 scaled by 1-fbhb)?
         hbmod_act = nmass(i).GT.nmb
 

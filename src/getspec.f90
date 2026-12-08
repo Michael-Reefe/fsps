@@ -419,7 +419,10 @@ SUBROUTINE GETSPEC_REC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,rec)
            bjlo = jlo; bklo = klo; bt1 = test1; bt2 = test2; bt3 = test3; bt4 = test4
            CALL HOT4ALL(8)
            IF (flag.EQ.0) THEN
-              CALL MAINLIB()
+              !(only within the main library's temperature range: above it the main library
+              !would clamp to its hottest node and lose a factor (T_node/T)^4 of the luminosity,
+              !e.g. in the sparse Brown columns above ~70 kK)
+              IF (logt.LE.speclib_logt(ndim_logt)) CALL MAINLIB()
               IF (flag.EQ.0) THEN
                  jlo = bjlo; klo = bklo; test1 = bt1; test2 = bt2; test3 = bt3; test4 = bt4
                  flag = 1
