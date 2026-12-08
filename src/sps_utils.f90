@@ -280,14 +280,13 @@ MODULE SPS_UTILS
 
   INTERFACE
      SUBROUTINE MOD_HB(f_bhb,t,mini,mact,logl,logt,logg,phase, &
-          wght,hb_wght,nmass,hbtime,macthb,minihb,loglhb,logthb,&
-          logghb,mchb,yhb,zhb,timehb)
+          wght,hb_wght,nmass,hbtime,npts_hb,macthb,loglhb,logthb,&
+          logghb,whb)
        USE sps_vars
        REAL(SP), INTENT(inout), DIMENSION(nt,nm) :: mini,mact,&
             logl,logt,logg,phase
-       REAL(SP), INTENT(inout), DIMENSION(nt_dro,nm_dro) :: macthb,&
-            minihb,loglhb,logthb,logghb,mchb,yhb,zhb
-       REAL(SP), INTENT(inout), DIMENSION(nt_dro) :: timehb
+       INTEGER, INTENT(in) :: npts_hb
+       REAL(SP), INTENT(in), DIMENSION(nm_dro) :: macthb,loglhb,logthb,logghb,whb
        REAL(SP), INTENT(inout), DIMENSION(nm) :: wght
        REAL(SP), DIMENSION(nm) :: tphase=0.0
        INTEGER, INTENT(inout), DIMENSION(nt) :: nmass

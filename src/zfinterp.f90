@@ -24,7 +24,7 @@ SUBROUTINE ZFINTERP(zpos,apos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpo
   REAL(SP),INTENT(inout),DIMENSION(:) :: mass, lbol
   REAL(SP),INTENT(inout),DIMENSION(:,:) :: spec
 
-  INTEGER  :: zlo,alo,ahi,fbhblo,sbsslo,delllo,deltlo,tlo
+  INTEGER  :: zlo,alo,ahi,fbhblo,sbsslo,delllo,deltlo,tlo,fbhbhi,sbsshi,dellhi,delthi
   INTEGER  :: zi,ai,fbhbi,sbssi,delli,delti,ti
   REAL(SP) :: dz,da,dfbhb,dsbss,ddell,ddelt,dt,wght,w1,w2,wa,w3,w4,w5,w6
 
@@ -61,20 +61,48 @@ SUBROUTINE ZFINTERP(zpos,apos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpo
           ( LOG10(zlegend(zlo+1)/zsol) - LOG10(zlegend(zlo)/zsol) )
 
      ! 3) fbhb index & differential
-     fbhblo = MAX(MIN(locate(fbhb_legend,fbhbpos),nfbhb-1),1)
-     dfbhb  = (fbhbpos - fbhb_legend(fbhblo)) / (fbhb_legend(fbhblo+1) - fbhb_legend(fbhblo))
+     IF (nfbhb.EQ.1) THEN   ! single-point axis: no interpolation
+        fbhblo = 1
+        fbhbhi = 1
+        dfbhb  = 0.0
+     ELSE
+        fbhblo = MAX(MIN(locate(fbhb_legend,fbhbpos),nfbhb-1),1)
+        fbhbhi = fbhblo+1
+        dfbhb  = (fbhbpos - fbhb_legend(fbhblo)) / (fbhb_legend(fbhblo+1) - fbhb_legend(fbhblo))
+     ENDIF
 
      ! 4) sbss index & differential
-     sbsslo = MAX(MIN(locate(sbss_legend,sbsspos),nsbss-1),1)
-     dsbss  = (sbsspos - sbss_legend(sbsslo)) / (sbss_legend(sbsslo+1) - sbss_legend(sbsslo))
+     IF (nsbss.EQ.1) THEN   ! single-point axis: no interpolation
+        sbsslo = 1
+        sbsshi = 1
+        dsbss  = 0.0
+     ELSE
+        sbsslo = MAX(MIN(locate(sbss_legend,sbsspos),nsbss-1),1)
+        sbsshi = sbsslo+1
+        dsbss  = (sbsspos - sbss_legend(sbsslo)) / (sbss_legend(sbsslo+1) - sbss_legend(sbsslo))
+     ENDIF
 
      ! 5) dell index & differential
-     delllo = MAX(MIN(locate(dell_legend,dellpos),ndell-1),1)
-     ddell  = (dellpos - dell_legend(delllo)) / (dell_legend(delllo+1) - dell_legend(delllo))
+     IF (ndell.EQ.1) THEN   ! single-point axis: no interpolation
+        delllo = 1
+        dellhi = 1
+        ddell  = 0.0
+     ELSE
+        delllo = MAX(MIN(locate(dell_legend,dellpos),ndell-1),1)
+        dellhi = delllo+1
+        ddell  = (dellpos - dell_legend(delllo)) / (dell_legend(delllo+1) - dell_legend(delllo))
+     ENDIF
 
      ! 6) delt index & differential
-     deltlo = MAX(MIN(locate(delt_legend,deltpos),ndelt-1),1)
-     ddelt  = (deltpos - delt_legend(deltlo)) / (delt_legend(deltlo+1) - delt_legend(deltlo))
+     IF (ndelt.EQ.1) THEN   ! single-point axis: no interpolation
+        deltlo = 1
+        delthi = 1
+        ddelt  = 0.0
+     ELSE
+        deltlo = MAX(MIN(locate(delt_legend,deltpos),ndelt-1),1)
+        delthi = deltlo+1
+        ddelt  = (deltpos - delt_legend(deltlo)) / (delt_legend(deltlo+1) - delt_legend(deltlo))
+     ENDIF
 
      ! do the n-dimensional interpolation over 6 (or 7, with [a/Fe]) axes
      mass = 0.
@@ -89,16 +117,16 @@ SUBROUTINE ZFINTERP(zpos,apos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpo
          DO ai=alo,ahi
            ! weight for [a/Fe] axis (=1 if nafe=1)
            wa = merge(1.-da, da, ai==alo)
-           DO fbhbi=fbhblo,fbhblo+1
+           DO fbhbi=fbhblo,fbhbhi
               ! weight for fbhb axis
               w3 = merge(1.-dfbhb, dfbhb, fbhbi==fbhblo)
-              DO sbssi=sbsslo,sbsslo+1
+              DO sbssi=sbsslo,sbsshi
                  ! weight for sbss axis
                  w4 = merge(1.-dsbss, dsbss, sbssi==sbsslo)
-                 DO delli=delllo,delllo+1
+                 DO delli=delllo,dellhi
                     ! weight for dell axis
                     w5 = merge(1.-ddell, ddell, delli==delllo)
-                    DO delti=deltlo,deltlo+1
+                    DO delti=deltlo,delthi
                        ! weight for delt axis
                        w6 = merge(1.-ddelt, ddelt, delti==deltlo)
                        ! overall weight
@@ -123,20 +151,48 @@ SUBROUTINE ZFINTERP(zpos,apos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpo
             ( LOG10(zlegend(zlo+1)/zsol) - LOG10(zlegend(zlo)/zsol) )
 
       ! 2) fbhb index & differential
-      fbhblo = MAX(MIN(locate(fbhb_legend,fbhbpos),nfbhb-1),1)
-      dfbhb  = (fbhbpos - fbhb_legend(fbhblo)) / (fbhb_legend(fbhblo+1) - fbhb_legend(fbhblo))
+      IF (nfbhb.EQ.1) THEN   ! single-point axis: no interpolation
+         fbhblo = 1
+         fbhbhi = 1
+         dfbhb  = 0.0
+      ELSE
+         fbhblo = MAX(MIN(locate(fbhb_legend,fbhbpos),nfbhb-1),1)
+         fbhbhi = fbhblo+1
+         dfbhb  = (fbhbpos - fbhb_legend(fbhblo)) / (fbhb_legend(fbhblo+1) - fbhb_legend(fbhblo))
+      ENDIF
 
       ! 3) sbss index & differential
-      sbsslo = MAX(MIN(locate(sbss_legend,sbsspos),nsbss-1),1)
-      dsbss  = (sbsspos - sbss_legend(sbsslo)) / (sbss_legend(sbsslo+1) - sbss_legend(sbsslo))
+      IF (nsbss.EQ.1) THEN   ! single-point axis: no interpolation
+         sbsslo = 1
+         sbsshi = 1
+         dsbss  = 0.0
+      ELSE
+         sbsslo = MAX(MIN(locate(sbss_legend,sbsspos),nsbss-1),1)
+         sbsshi = sbsslo+1
+         dsbss  = (sbsspos - sbss_legend(sbsslo)) / (sbss_legend(sbsslo+1) - sbss_legend(sbsslo))
+      ENDIF
 
       ! 4) dell index & differential
-      delllo = MAX(MIN(locate(dell_legend,dellpos),ndell-1),1)
-      ddell  = (dellpos - dell_legend(delllo)) / (dell_legend(delllo+1) - dell_legend(delllo))
+      IF (ndell.EQ.1) THEN   ! single-point axis: no interpolation
+         delllo = 1
+         dellhi = 1
+         ddell  = 0.0
+      ELSE
+         delllo = MAX(MIN(locate(dell_legend,dellpos),ndell-1),1)
+         dellhi = delllo+1
+         ddell  = (dellpos - dell_legend(delllo)) / (dell_legend(delllo+1) - dell_legend(delllo))
+      ENDIF
 
       ! 5) delt index & differential
-      deltlo = MAX(MIN(locate(delt_legend,deltpos),ndelt-1),1)
-      ddelt  = (deltpos - delt_legend(deltlo)) / (delt_legend(deltlo+1) - delt_legend(deltlo))
+      IF (ndelt.EQ.1) THEN   ! single-point axis: no interpolation
+         deltlo = 1
+         delthi = 1
+         ddelt  = 0.0
+      ELSE
+         deltlo = MAX(MIN(locate(delt_legend,deltpos),ndelt-1),1)
+         delthi = deltlo+1
+         ddelt  = (deltpos - delt_legend(deltlo)) / (delt_legend(deltlo+1) - delt_legend(deltlo))
+      ENDIF
 
       ! do the n-dimensional interpolation over 5 (or 6, with [a/Fe]) axes
       mass = 0.
@@ -148,16 +204,16 @@ SUBROUTINE ZFINTERP(zpos,apos,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass,tpo
         DO ai=alo,ahi
           ! weight for [a/Fe] axis (=1 if nafe=1)
           wa = merge(1.-da, da, ai==alo)
-          DO fbhbi=fbhblo,fbhblo+1
+          DO fbhbi=fbhblo,fbhbhi
             ! weight for fbhb axis
             w2 = merge(1.-dfbhb, dfbhb, fbhbi==fbhblo)
-            DO sbssi=sbsslo,sbsslo+1
+            DO sbssi=sbsslo,sbsshi
               ! weight for sbss axis
               w3 = merge(1.-dsbss, dsbss, sbssi==sbsslo)
-              DO delli=delllo,delllo+1
+              DO delli=delllo,dellhi
                  ! weight for dell axis
                  w4 = merge(1.-ddell, ddell, delli==delllo)
-                 DO delti=deltlo,deltlo+1
+                 DO delti=deltlo,delthi
                     ! weight for delt axis
                     w5 = merge(1.-ddelt, ddelt, delti==deltlo)
                     ! overall weight
@@ -198,7 +254,7 @@ SUBROUTINE ZFINTERP2D(aindx,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass)
   REAL(SP),INTENT(inout),DIMENSION(:,:) :: mass, lbol
   REAL(SP),INTENT(inout),DIMENSION(:,:,:) :: spec
 
-  INTEGER  :: fbhblo,sbsslo,delllo,deltlo
+  INTEGER  :: fbhblo,sbsslo,delllo,deltlo,fbhbhi,sbsshi,dellhi,delthi
   INTEGER  :: fbhbi,sbssi,delli,delti
   REAL(SP) :: dfbhb,dsbss,ddell,ddelt,wght,w1,w2,w3,w4
 
@@ -210,35 +266,63 @@ SUBROUTINE ZFINTERP2D(aindx,fbhbpos,sbsspos,dellpos,deltpos,spec,lbol,mass)
    ENDIF
 
    ! 1) fbhb index & differential
-   fbhblo = MAX(MIN(locate(fbhb_legend,fbhbpos),nfbhb-1),1)
-   dfbhb  = (fbhbpos - fbhb_legend(fbhblo)) / (fbhb_legend(fbhblo+1) - fbhb_legend(fbhblo))
+   IF (nfbhb.EQ.1) THEN   ! single-point axis: no interpolation
+      fbhblo = 1
+      fbhbhi = 1
+      dfbhb  = 0.0
+   ELSE
+      fbhblo = MAX(MIN(locate(fbhb_legend,fbhbpos),nfbhb-1),1)
+      fbhbhi = fbhblo+1
+      dfbhb  = (fbhbpos - fbhb_legend(fbhblo)) / (fbhb_legend(fbhblo+1) - fbhb_legend(fbhblo))
+   ENDIF
 
    ! 2) sbss index & differential
-   sbsslo = MAX(MIN(locate(sbss_legend,sbsspos),nsbss-1),1)
-   dsbss  = (sbsspos - sbss_legend(sbsslo)) / (sbss_legend(sbsslo+1) - sbss_legend(sbsslo))
+   IF (nsbss.EQ.1) THEN   ! single-point axis: no interpolation
+      sbsslo = 1
+      sbsshi = 1
+      dsbss  = 0.0
+   ELSE
+      sbsslo = MAX(MIN(locate(sbss_legend,sbsspos),nsbss-1),1)
+      sbsshi = sbsslo+1
+      dsbss  = (sbsspos - sbss_legend(sbsslo)) / (sbss_legend(sbsslo+1) - sbss_legend(sbsslo))
+   ENDIF
 
    ! 3) dell index & differential
-   delllo = MAX(MIN(locate(dell_legend,dellpos),ndell-1),1)
-   ddell  = (dellpos - dell_legend(delllo)) / (dell_legend(delllo+1) - dell_legend(delllo))
+   IF (ndell.EQ.1) THEN   ! single-point axis: no interpolation
+      delllo = 1
+      dellhi = 1
+      ddell  = 0.0
+   ELSE
+      delllo = MAX(MIN(locate(dell_legend,dellpos),ndell-1),1)
+      dellhi = delllo+1
+      ddell  = (dellpos - dell_legend(delllo)) / (dell_legend(delllo+1) - dell_legend(delllo))
+   ENDIF
 
    ! 4) delt index & differential
-   deltlo = MAX(MIN(locate(delt_legend,deltpos),ndelt-1),1)
-   ddelt  = (deltpos - delt_legend(deltlo)) / (delt_legend(deltlo+1) - delt_legend(deltlo))
+   IF (ndelt.EQ.1) THEN   ! single-point axis: no interpolation
+      deltlo = 1
+      delthi = 1
+      ddelt  = 0.0
+   ELSE
+      deltlo = MAX(MIN(locate(delt_legend,deltpos),ndelt-1),1)
+      delthi = deltlo+1
+      ddelt  = (deltpos - delt_legend(deltlo)) / (delt_legend(deltlo+1) - delt_legend(deltlo))
+   ENDIF
 
    ! do the n-dimensional interpolation over 4 axes
    mass = 0.
    lbol = 0.
    spec = 0.
-   DO fbhbi=fbhblo,fbhblo+1
+   DO fbhbi=fbhblo,fbhbhi
       ! weight for fbhb axis
       w1 = merge(1.-dfbhb, dfbhb, fbhbi==fbhblo)
-      DO sbssi=sbsslo,sbsslo+1
+      DO sbssi=sbsslo,sbsshi
          ! weight for sbss axis
          w2 = merge(1.-dsbss, dsbss, sbssi==sbsslo)
-         DO delli=delllo,delllo+1
+         DO delli=delllo,dellhi
             ! weight for dell axis
             w3 = merge(1.-ddell, ddell, delli==delllo)
-            DO delti=deltlo,deltlo+1
+            DO delti=deltlo,delthi
                ! weight for delt axis
                w4 = merge(1.-ddelt, ddelt, delti==deltlo)
                ! overall weight

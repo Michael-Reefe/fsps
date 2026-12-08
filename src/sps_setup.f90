@@ -14,6 +14,7 @@ SUBROUTINE SPS_SETUP(zin)
   IMPLICIT NONE
   INTEGER, INTENT(in) :: zin
   INTEGER :: stat=1,n,i,j,m,jj,k,i1,i2,aa,nafei,stat1=1,stat2=1
+  INTEGER :: hj, hk
   INTEGER, PARAMETER :: ntlam=1221,nspec_agb=6146,nspec_aringer=9032
   INTEGER :: n_isoc,z,zmin,zmax,nlam
   INTEGER :: n_isoc_dro
@@ -21,7 +22,7 @@ SUBROUTINE SPS_SETUP(zin)
   CHARACTER(6) :: zstype
   CHARACTER(5) :: zstype5
   CHARACTER(1) :: zstype1
-  REAL(SP) :: dumr1,d1,d2,logage,droage,x,a,zero=0.0,d,one=1.0,dz,dlam,junk
+  REAL(SP) :: dumr1,d1,d2,logage,x,a,zero=0.0,d,one=1.0,dz,dlam,junk
   CHARACTER(5), DIMENSION(nz) :: zlegend_str=''
   CHARACTER(5), DIMENSION(nzinit) :: zlegend_str2=''
   CHARACTER(5), DIMENSION(nz_xrb) :: zz_str_xrb=''
@@ -132,7 +133,7 @@ SUBROUTINE SPS_SETUP(zin)
      OPEN(90,FILE=TRIM(SPS_HOME)//'/ISOCHRONES/BaSTI/zlegend'//&
           '.dat',STATUS='OLD',iostat=stat,ACTION='READ')
   ELSE IF (isoc_type.EQ.'mist') THEN
-     OPEN(90,FILE=TRIM(SPS_HOME)//'/ISOCHRONES/MIST/zlegend'//&
+     OPEN(90,FILE=TRIM(SPS_HOME)//'/ISOCHRONES/'//TRIM(mist_dir)//'/zlegend'//&
           '.dat',STATUS='OLD',iostat=stat,ACTION='READ')
   ELSE IF (isoc_type.EQ.'bpss') THEN
      OPEN(90,FILE=TRIM(SPS_HOME)//'/ISOCHRONES/BPASS/zlegend'//&
@@ -150,7 +151,16 @@ SUBROUTINE SPS_SETUP(zin)
   ENDIF
 
   ! the MIST zlegend.dat file is in a different format
-  IF (isoc_type.EQ.'mist') THEN
+  IF (isoc_type.EQ.'mist'.AND.mist_stock.EQ.1) THEN
+     !MIST v1.2: one tag per line, e.g. 'm2.50' = [Fe/H] -2.50
+     DO z=1,nz
+        READ(90,'(A5)') zlegend_str(z)
+        zstype5 = zlegend_str(z)
+        READ(zstype5(2:5),'(F4.2)') zlegend(z)
+        IF (zstype5(1:1).EQ.'m') zlegend(z) = -zlegend(z)
+        zlegend(z) = 10**zlegend(z) * zsol !convert to linear units
+     ENDDO
+  ELSE IF (isoc_type.EQ.'mist') THEN
      DO z=1,nz
         READ(90,'(A4,F6.2)') zlegend_str(z), zlegend(z)
         zlegend(z) = 10**zlegend(z) * zsol !convert to linear units
@@ -412,6 +422,14 @@ SUBROUTINE SPS_SETUP(zin)
              dz*LOG10(speclibinit(:,i1+1,nafei,:,:)+tiny_number)
 
         speclib(:,z,aa,:,:) = 10**speclib(:,z,aa,:,:)
+        !(as for the hot-star grids below: nodes missing at a weighted bracketing metallicity)
+        DO hj=1,ndim_logt
+           DO hk=1,ndim_logg
+              IF ((dz.LT.1.0.AND.MAXVAL(speclibinit(:,i1,nafei,hj,hk)).LE.tiny30).OR.&
+                   (dz.GT.0.0.AND.MAXVAL(speclibinit(:,i1+1,nafei,hj,hk)).LE.tiny30)) &
+                   speclib(:,z,aa,hj,hk) = 0.0
+           ENDDO
+        ENDDO
 
      ENDDO
   ENDDO
@@ -576,6 +594,16 @@ SUBROUTINE SPS_SETUP(zin)
           dz*LOG10(wmbsi(:,i1+1,:,:)+tiny_number)
      wmb_spec(:,z,:,:) = 10**wmb_spec(:,z,:,:)
 
+     !a node present at only one of the two bracketing metallicities (where both carry weight)
+     !is missing here: the log-interpolation with the empty node would otherwise give a spectrum
+     !with its flux suppressed by orders of magnitude that still passes the 'present' test
+     DO hj=1,ndim_wmb_logt
+        DO hk=1,ndim_wmb_logg
+           IF ((dz.LT.1.0.AND.MAXVAL(wmbsi(:,i1,hj,hk)).LE.tiny30).OR.&
+                (dz.GT.0.0.AND.MAXVAL(wmbsi(:,i1+1,hj,hk)).LE.tiny30)) wmb_spec(:,z,hj,hk) = 0.0
+        ENDDO
+     ENDDO
+
   ENDDO
 
   IF (hot_spec_type.EQ.'brown') THEN
@@ -630,6 +658,16 @@ SUBROUTINE SPS_SETUP(zin)
             dz*LOG10(wmbsi2(:,i1+1,:,:)+tiny_number)
       wmb_spec2(:,z,:,:) = 10**wmb_spec2(:,z,:,:)
 
+      !a node present at only one of the two bracketing metallicities (where both carry weight)
+      !is missing here: the log-interpolation with the empty node would otherwise give a spectrum
+      !with its flux suppressed by orders of magnitude that still passes the 'present' test
+      DO hj=1,ndim_wmb_logt2
+         DO hk=1,ndim_wmb_logg2
+            IF ((dz.LT.1.0.AND.MAXVAL(wmbsi2(:,i1,hj,hk)).LE.tiny30).OR.&
+                 (dz.GT.0.0.AND.MAXVAL(wmbsi2(:,i1+1,hj,hk)).LE.tiny30)) wmb_spec2(:,z,hj,hk) = 0.0
+         ENDDO
+      ENDDO
+
    ENDDO
 
    OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/PoWR/PoWR_zlegend.dat',&
@@ -682,6 +720,16 @@ SUBROUTINE SPS_SETUP(zin)
       wmb_spec3(:,z,:,:) = (1-dz)*LOG10(wmbsi3(:,i1,:,:)+tiny_number) + &
             dz*LOG10(wmbsi3(:,i1+1,:,:)+tiny_number)
       wmb_spec3(:,z,:,:) = 10**wmb_spec3(:,z,:,:)
+
+      !a node present at only one of the two bracketing metallicities (where both carry weight)
+      !is missing here: the log-interpolation with the empty node would otherwise give a spectrum
+      !with its flux suppressed by orders of magnitude that still passes the 'present' test
+      DO hj=1,ndim_wmb_logt3
+         DO hk=1,ndim_wmb_logg3
+            IF ((dz.LT.1.0.AND.MAXVAL(wmbsi3(:,i1,hj,hk)).LE.tiny30).OR.&
+                 (dz.GT.0.0.AND.MAXVAL(wmbsi3(:,i1+1,hj,hk)).LE.tiny30)) wmb_spec3(:,z,hj,hk) = 0.0
+         ENDDO
+      ENDDO
 
    ENDDO
 
@@ -1047,8 +1095,13 @@ SUBROUTINE SPS_SETUP(zin)
              '/ISOCHRONES/PARSEC/isoc_z'//&
              zstype//'.dat',STATUS='OLD', IOSTAT=stat,ACTION='READ')
         !open MIST isochrones
-        IF (isoc_type.EQ.'mist') OPEN(97,FILE=TRIM(SPS_HOME)//&
-             '/ISOCHRONES/MIST/isoc_feh_'//TRIM(zlegend_str(z))//'_afe_'&
+        IF (isoc_type.EQ.'mist'.AND.mist_stock.EQ.1) OPEN(97,FILE=&
+             TRIM(SPS_HOME)//'/ISOCHRONES/'//TRIM(mist_dir)//'/isoc_z'//&
+             TRIM(zlegend_str(z))//'.dat',STATUS='OLD',&
+             IOSTAT=stat,ACTION='READ')
+        IF (isoc_type.EQ.'mist'.AND.mist_stock.EQ.0) OPEN(97,FILE=&
+             TRIM(SPS_HOME)//'/ISOCHRONES/'//TRIM(mist_dir)//'/isoc_feh_'//&
+             TRIM(zlegend_str(z))//'_afe_'&
              //afe_str_iso(aa)//'_vvcrit0.4_full.dat',STATUS='OLD',&
              IOSTAT=stat,ACTION='READ')
         !open BaSTI isochrones
@@ -1132,68 +1185,52 @@ SUBROUTINE SPS_SETUP(zin)
 
   ENDIF
 
+  !read in the DRO3 (Dorman, Rood & O'Connell 1993) blue-HB point sets: every
+  !model of the blue DRO3 tracks with steady-state weights p(track)*dt
+  !(written by ISOCHRONES/DRO3/format_dro3_steady.py)
   DO z=1,nz_dro
 
    WRITE(zstype1, '(I1)') z-1
-
-   !read in the Dorman, Rood, & O'Connell 1993 (DRO3) isochrones for extreme horizontal branch stars
-   n_isoc_dro = 0
-   OPEN(97, FILE=TRIM(SPS_HOME)//'/ISOCHRONES/DRO3/isoc_comp'//zstype1//'_resamp.dat',STATUS='OLD',&
+   OPEN(97, FILE=TRIM(SPS_HOME)//'/ISOCHRONES/DRO3/dro3_comp'//zstype1//'_steady.dat',STATUS='OLD',&
        IOSTAT=stat,ACTION='READ')
-
    IF (stat.NE.0) THEN
-      WRITE(*,*) 'SPS_SETUP ERROR: DRO3 isochrone file cannot be opened'
+      WRITE(*,*) 'SPS_SETUP ERROR: DRO3 file dro3_comp'//zstype1//'_steady.dat cannot be opened'
       STOP
    ENDIF
 
+   n_isoc_dro = 0
    DO i=1,nlines
-
       READ(97,*,IOSTAT=stat) char
       IF (stat.NE.0) GOTO 30
-
-      IF (char.EQ.'#') THEN
-         m = 1
-
-      ELSE
-         IF (m.EQ.1) n_isoc_dro = n_isoc_dro + 1
-         IF (n_isoc_dro.GT.nt_dro) THEN
-            WRITE(*,*) 'SPS_SETUP ERROR: number of DRO3 isochrones GT nt_dro',n_isoc_dro,nt_dro
-            STOP
-         ENDIF
-         BACKSPACE(97)
-
-         IF (m.GT.nm_dro) THEN
-            WRITE(*,*) 'SPS_SETUP ERROR: number of mass points GT nm_dro'
-            STOP
-         ENDIF
-
-         READ(97,*,IOSTAT=stat) droage,mact_dro(z,n_isoc_dro,m),&
-              mc_dro(z,n_isoc_dro,m),junk,mini_dro(z,n_isoc_dro,m),&
-              logl_dro(z,n_isoc_dro,m),logt_dro(z,n_isoc_dro,m),junk,&
-              logg_dro(z,n_isoc_dro,m),junk,junk,y_dro(z,n_isoc_dro,m),&
-              junk,z_dro(z,n_isoc_dro,m),junk,junk
-         IF (stat.NE.0) GOTO 30
-
-         IF (m.EQ.1) timestep_dro(z,n_isoc_dro) = droage
-         nmass_dro(z,n_isoc_dro) = nmass_dro(z,n_isoc_dro)+1
-
-         m = m + 1
+      IF (char.EQ.'#') CYCLE
+      BACKSPACE(97)
+      n_isoc_dro = n_isoc_dro + 1
+      IF (n_isoc_dro.GT.nm_dro) THEN
+         WRITE(*,*) 'SPS_SETUP ERROR: number of DRO3 points GT nm_dro',z-1,nm_dro
+         STOP
       ENDIF
-
+      !columns: track Mzahb Menv age_zahb dt weight Yc logL logT logg logR Msh logTc logrhoc Y Z
+      READ(97,*,IOSTAT=stat) junk,mact_dro(z,n_isoc_dro),junk,junk,junk,&
+           w_dro(z,n_isoc_dro),junk,logl_dro(z,n_isoc_dro),logt_dro(z,n_isoc_dro),&
+           logg_dro(z,n_isoc_dro)
+      IF (stat.NE.0) THEN
+         WRITE(*,*) 'SPS_SETUP ERROR: bad line in DRO3 file for comp',z-1
+         STOP
+      ENDIF
    ENDDO
-
-   WRITE(*,*) 'SPS_SETUP ERROR: didnt finish reading in the isochrones!'
+   WRITE(*,*) 'SPS_SETUP ERROR: didnt finish reading the DRO3 file for comp',z-1
    STOP
 
 30 CONTINUE
    CLOSE(97)
-
-   !the DRO3 files hold 10-14 isochrones each; nt_dro is the array size
-   !(overflow is caught while reading, above)
-   IF (n_isoc_dro.LT.1) THEN
-      WRITE(*,*) 'SPS_SETUP ERROR: no DRO3 isochrones read for comp',z-1
+   npts_dro(z) = n_isoc_dro
+   IF (npts_dro(z).LT.1.OR.ABS(SUM(w_dro(z,1:npts_dro(z)))-1.0).GT.1E-3) THEN
+      WRITE(*,*) 'SPS_SETUP ERROR: DRO3 comp',z-1,' has',npts_dro(z),&
+           ' points with total weight',SUM(w_dro(z,1:npts_dro(z)))
       STOP
    ENDIF
+   !renormalise exactly (the file stores 6 significant digits)
+   w_dro(z,1:npts_dro(z)) = w_dro(z,1:npts_dro(z))/SUM(w_dro(z,1:npts_dro(z)))
 
   ENDDO
 
