@@ -503,7 +503,8 @@ MODULE SPS_VARS
   INTEGER, PARAMETER :: nzwmb=6, nspec_wmb=5547
   CHARACTER(8), PARAMETER :: hot_spec_type = 'tlustyob'
 #elif (POWR)
-  INTEGER, PARAMETER :: ndim_wmb_logt=42,ndim_wmb_logg=12
+  !PoWR OB grid: 47 Teff (15-61 kK) x 13 logg (2.0-4.4), as in PoWR.teff/.logg
+  INTEGER, PARAMETER :: ndim_wmb_logt=47,ndim_wmb_logg=13
   INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=5547
   CHARACTER(4), PARAMETER :: hot_spec_type = 'powr'
 #elif (BROWN)
@@ -520,7 +521,8 @@ MODULE SPS_VARS
 #if (BROWN)
   INTEGER, PARAMETER :: ndim_wmb_logt2=20,ndim_wmb_logg2=8
   INTEGER, PARAMETER :: nzwmb2=5, nspec_wmb2=5547
-  INTEGER, PARAMETER :: ndim_wmb_logt3=42,ndim_wmb_logg3=12
+  !PoWR OB grid: 47 Teff (15-61 kK) x 13 logg (2.0-4.4), as in PoWR.teff/.logg
+  INTEGER, PARAMETER :: ndim_wmb_logt3=47,ndim_wmb_logg3=13
   INTEGER, PARAMETER :: nzwmb3=4, nspec_wmb3=5547
 #else
   INTEGER, PARAMETER :: ndim_wmb_logt2=0,ndim_wmb_logg2=0
