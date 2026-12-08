@@ -6,7 +6,7 @@ PROGRAM AUTOSPS
   IMPLICIT NONE
 
   INTEGER :: z, afe
-  REAL(SP), DIMENSION(ntfull,nspec)  :: spec_ssp
+  REAL(SP), ALLOCATABLE, DIMENSION(:,:) :: spec_ssp   !(ntfull,nspec), nspec known after SPS_SETUP
   REAL(SP), DIMENSION(ntfull)        :: mass_ssp,lbol_ssp
   CHARACTER(100) :: file1='',aux
   CHARACTER(3)  :: str
@@ -141,6 +141,7 @@ PROGRAM AUTOSPS
   
   IF (pset%sfh.EQ.2) THEN
      CALL SPS_SETUP(-1)
+     IF (.NOT.ALLOCATED(spec_ssp)) ALLOCATE(spec_ssp(ntfull,nspec))
      afe=pset%afeindx
      DO z=1,nz
         pset%zmet=z
@@ -149,6 +150,7 @@ PROGRAM AUTOSPS
      CALL COMPSP(3,nz,file1,mass_ssp_zz,lbol_ssp_zz,spec_ssp_zz,pset,ocompsp)
   ELSE
      CALL SPS_SETUP(pset%zmet)
+     IF (.NOT.ALLOCATED(spec_ssp)) ALLOCATE(spec_ssp(ntfull,nspec))
      CALL SSP_GEN(pset,mass_ssp,lbol_ssp,spec_ssp)
      CALL COMPSP(3,1,file1,mass_ssp,lbol_ssp,spec_ssp,pset,ocompsp)
   ENDIF

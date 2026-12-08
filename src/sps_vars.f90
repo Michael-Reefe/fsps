@@ -6,8 +6,11 @@ MODULE SPS_VARS
   SAVE
 
 !-------set the spectral library------!
-!NB: modhb default is BT-Settl (BTSETTL=1); BTSETTL is last in the
-!#if chain below, so compiling with -DC3K_LR=1 or -DMILES=1 overrides it
+!NB: semiempirical-branch default is the semi-empirical library (SEMIEMP=1:
+!MILES/sMILES + NGSL + IRTF spliced onto BT-Settl, [a/Fe]=0; built by
+!SPECTRA/format_semiempirical.py). SEMIEMP and BTSETTL are last in the #if
+!chain below, so -DC3K_LR=1 or -DMILES=1 override them; -DSEMIEMP=0 selects
+!pure BT-Settl (BTSETTL=1)
 #ifndef C3K_LR
 #define C3K_LR 0
 #endif
@@ -18,6 +21,10 @@ MODULE SPS_VARS
 
 #ifndef MILES
 #define MILES 0
+#endif
+
+#ifndef SEMIEMP
+#define SEMIEMP 1
 #endif
 
 #ifndef BTSETTL
@@ -63,6 +70,17 @@ MODULE SPS_VARS
 #define MIST 1
 #endif
 
+!------choose which MIST isochrone grid is used (only with MIST=1)------!
+! MIST_STOCK=1: the original MIST v1.2 isochrones distributed with stock FSPS
+!   (ISOCHRONES/MIST_v1.2/isoc_z{m,p}X.XX.dat; 12 [Fe/H] from -2.5 to +0.5,
+!   Z_sun=0.0142, [a/Fe]=0 only, so nafe=1 regardless of AFE_FLAG)
+! MIST_STOCK=0: the newer upstream MIST grid
+!   (ISOCHRONES/MIST/isoc_feh_*_afe_*_vvcrit0.4_full.dat; 13 [Fe/H],
+!   Z_sun=0.0185, 5 [a/Fe] when AFE_FLAG=1)
+#ifndef MIST_STOCK
+#define MIST_STOCK 1
+#endif
+
 #ifndef PADOVA
 #define PADOVA 0
 #endif
@@ -93,7 +111,7 @@ MODULE SPS_VARS
 ! note: setting this flag=1 requires lots of memory
 ! check with a developer before attempting to use this feature
 #ifndef AFE_FLAG
-#define AFE_FLAG 1
+#define AFE_FLAG 0
 #endif
   
 !------set the dust emission model------!
@@ -271,6 +289,15 @@ MODULE SPS_VARS
 
   !flag indicating type of isochrones to use
   !and number of metallicities in the set
+  !MIST grid selection (see MIST_STOCK above); used by sps_setup
+#if (MIST_STOCK)
+  INTEGER, PARAMETER :: mist_stock = 1
+  CHARACTER(9), PARAMETER :: mist_dir = 'MIST_v1.2'
+#else
+  INTEGER, PARAMETER :: mist_stock = 0
+  CHARACTER(4), PARAMETER :: mist_dir = 'MIST'
+#endif
+
 #if (BASTI)
   REAL(SP), PARAMETER :: zsol = 0.020
   CHARACTER(4), PARAMETER :: isoc_type = 'bsti'
@@ -290,14 +317,22 @@ MODULE SPS_VARS
   INTEGER, PARAMETER :: nz=4
   INTEGER, PARAMETER :: nafe=1
 #elif (MIST)
-  REAL(SP), PARAMETER :: zsol = 0.0185
   CHARACTER(4), PARAMETER :: isoc_type = 'mist'
   INTEGER, PARAMETER :: nt=107
+#if (MIST_STOCK)
+  !original MIST v1.2 ([a/Fe]=0 only)
+  REAL(SP), PARAMETER :: zsol = 0.0142
+  INTEGER, PARAMETER :: nz=12
+  INTEGER, PARAMETER :: nafe=1
+#else
+  !newer upstream MIST grid
+  REAL(SP), PARAMETER :: zsol = 0.0185
   INTEGER, PARAMETER :: nz=13
 #if (AFE_FLAG)
   INTEGER, PARAMETER :: nafe=5
 #else
   INTEGER, PARAMETER :: nafe=1
+#endif
 #endif
 #elif (PARSEC)
   REAL(SP), PARAMETER :: zsol = 0.01524
@@ -332,7 +367,7 @@ MODULE SPS_VARS
   CHARACTER(5), PARAMETER :: spec_type = 'bpass'
   INTEGER, PARAMETER :: ndim_logt=1, ndim_logg=1  ! There's no spec lib so let's not waste memory
   INTEGER, PARAMETER :: nzinit=1
-  INTEGER, PARAMETER :: nspec=15000
+  INTEGER, PARAMETER :: nspec_lib=15000
   INTEGER, PARAMETER :: nafeinit=1
   CHARACTER(4), DIMENSION(nafeinit), PARAMETER :: afe_str=''
   CHARACTER(2), DIMENSION(nafeinit), PARAMETER :: afe_str_iso=''
@@ -344,7 +379,7 @@ MODULE SPS_VARS
   CHARACTER(5), PARAMETER :: spec_type = 'miles'
   INTEGER, PARAMETER :: ndim_logt=68, ndim_logg=19
   INTEGER, PARAMETER :: nzinit=5
-  INTEGER, PARAMETER :: nspec=5994
+  INTEGER, PARAMETER :: nspec_lib=5994
   INTEGER, PARAMETER :: nafeinit=1
   CHARACTER(4), DIMENSION(nafeinit), PARAMETER :: afe_str=''
   CHARACTER(2), DIMENSION(nafeinit), PARAMETER :: afe_str_iso='p0'
@@ -355,7 +390,7 @@ MODULE SPS_VARS
   CHARACTER(7), PARAMETER :: spec_type = 'c3k_lr'
   INTEGER, PARAMETER      :: ndim_logt=80, ndim_logg=14
   INTEGER, PARAMETER      :: nzinit=13
-  INTEGER, PARAMETER      :: nspec=1936
+  INTEGER, PARAMETER      :: nspec_lib=1936
 #if (AFE_FLAG)
   ! the assumption here is that the iso and spec afe
   ! grids are identical
@@ -379,7 +414,7 @@ MODULE SPS_VARS
   CHARACTER(7), PARAMETER :: spec_type = 'c3k_hr'
   INTEGER, PARAMETER      :: ndim_logt=80, ndim_logg=14
   INTEGER, PARAMETER :: nzinit=13
-  INTEGER, PARAMETER :: nspec=10992
+  INTEGER, PARAMETER :: nspec_lib=10992
 #if (AFE_FLAG)
   INTEGER, PARAMETER :: nafeinit=5
   CHARACTER(2), DIMENSION(nafeinit), PARAMETER :: &
@@ -396,6 +431,33 @@ MODULE SPS_VARS
   REAL(SP), DIMENSION(nafeinit), PARAMETER     :: afe_val=0.0
   INTEGER, PARAMETER :: afe_sol_indx=1
 #endif
+#elif (SEMIEMP)
+  REAL(SP), PARAMETER :: zsol_spec = 0.0134
+  CHARACTER(7), PARAMETER :: spec_type = 'semiemp'
+  !semi-empirical library on the native BT-Settl (log Teff, logg) grid:
+  !NGSL (<3540 A), MILES/sMILES (3540-7400 A) and IRTF (>7400 A) interpolated
+  !onto the BT-Settl nodes and spliced onto BT-Settl, all at [a/Fe]=0; read
+  !from SPECTRA/SEMIEMP/ (written by SPECTRA/format_semiempirical.py)
+  INTEGER, PARAMETER :: ndim_logt=158, ndim_logg=14
+  INTEGER, PARAMETER :: nzinit=7
+  INTEGER, PARAMETER :: nspec_lib=22485
+  INTEGER, PARAMETER :: nafeinit=1
+  CHARACTER(4), DIMENSION(nafeinit), PARAMETER :: afe_str='+0.0'
+#if (AFE_FLAG && MIST && !MIST_STOCK)
+  !AFE_FLAG=1: alpha-enhanced MIST isochrones (nafe=5) are paired with these
+  ![a/Fe]=0 spectra (the nafe>1, nafeinit=1 branch in sps_setup). The
+  !isochrone file tags and the [a/Fe] values used for interpolation
+  !(ztinterp/zfinterp) therefore follow the isochrone grid (nafe), not nafeinit.
+  CHARACTER(2), DIMENSION(nafe), PARAMETER :: &
+       afe_str_iso=(/'m2','p0','p2','p4','p6'/)
+  REAL(SP), DIMENSION(nafe), PARAMETER     :: &
+       afe_val=(/-0.2,0.0,0.2,0.4,0.6/)
+  INTEGER, PARAMETER :: afe_sol_indx=2
+#else
+  CHARACTER(2), DIMENSION(nafeinit), PARAMETER :: afe_str_iso='p0'
+  REAL(SP), DIMENSION(nafeinit), PARAMETER     :: afe_val=0.0
+  INTEGER, PARAMETER :: afe_sol_indx=1
+#endif
 #elif (BTSETTL)
   REAL(SP), PARAMETER :: zsol_spec = 0.0134
   CHARACTER(7), PARAMETER :: spec_type = 'btsettl'
@@ -405,12 +467,12 @@ MODULE SPS_VARS
   !(written by SPECTRA/format_btsettl_husser_alpha0.py)
   INTEGER, PARAMETER :: ndim_logt=158, ndim_logg=14
   INTEGER, PARAMETER :: nzinit=7
-  INTEGER, PARAMETER :: nspec=14236
+  INTEGER, PARAMETER :: nspec_lib=14236
   !BT-Settl (and all of the hot-star libraries) are [a/Fe]=0 only;
   !alpha variations are handled with response functions when fitting.
   INTEGER, PARAMETER :: nafeinit=1
   CHARACTER(4), DIMENSION(nafeinit), PARAMETER :: afe_str='+0.0'
-#if (AFE_FLAG && MIST)
+#if (AFE_FLAG && MIST && !MIST_STOCK)
   !AFE_FLAG=1: alpha-enhanced MIST isochrones (nafe=5) are paired with these
   ![a/Fe]=0 spectra (the nafe>1, nafeinit=1 branch in sps_setup). The
   !isochrone file tags and the [a/Fe] values used for interpolation
@@ -460,9 +522,9 @@ MODULE SPS_VARS
 #endif
   !number of WR spectra
 #if (POWR)
-  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=14236, nzwr=4
+  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=22485, nzwr=4
 #elif (BROWN)
-  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=14236, nzwr=4
+  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=22485, nzwr=4
 #else
   INTEGER, PARAMETER :: ndim_wr=12, nlamwr=1963, nzwr=5
 #endif
@@ -478,23 +540,25 @@ MODULE SPS_VARS
   CHARACTER(8), PARAMETER :: hot_spec_type = 'tlustyob'
 #elif (POWR)
   INTEGER, PARAMETER :: ndim_wmb_logt=47,ndim_wmb_logg=13
-  INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=14236
+  INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=22485
   CHARACTER(4), PARAMETER :: hot_spec_type = 'powr'
 #elif (BROWN)
   INTEGER, PARAMETER :: ndim_wmb_logt=47,ndim_wmb_logg=27
-  INTEGER, PARAMETER :: nzwmb=3, nspec_wmb=14236
+  !Brown/TLUSTY at [M/H] = -2, -1, 0, +0.5 (the +0.5 grid added 2026-12); hot-star and WR
+  !spectra are on the 22485-point semi-empirical grid (SPECTRA/format_hotstars.py)
+  INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=22485
   CHARACTER(5), PARAMETER :: hot_spec_type = 'brown'
 #elif (LEITH)
   INTEGER, PARAMETER :: ndim_wmb_logt=20,ndim_wmb_logg=8
-  INTEGER, PARAMETER :: nzwmb=5, nspec_wmb=14236
+  INTEGER, PARAMETER :: nzwmb=5, nspec_wmb=22485
   CHARACTER(9), PARAMETER :: hot_spec_type = 'leitherer'
 #endif 
 
 #if (BROWN)
   INTEGER, PARAMETER :: ndim_wmb_logt2=20,ndim_wmb_logg2=8
-  INTEGER, PARAMETER :: nzwmb2=5, nspec_wmb2=14236
+  INTEGER, PARAMETER :: nzwmb2=5, nspec_wmb2=22485
   INTEGER, PARAMETER :: ndim_wmb_logt3=47,ndim_wmb_logg3=13
-  INTEGER, PARAMETER :: nzwmb3=4, nspec_wmb3=14236
+  INTEGER, PARAMETER :: nzwmb3=4, nspec_wmb3=22485
 #else
   INTEGER, PARAMETER :: ndim_wmb_logt2=0,ndim_wmb_logg2=0
   INTEGER, PARAMETER :: nzwmb2=0, nspec_wmb2=0
@@ -669,11 +733,17 @@ MODULE SPS_VARS
   REAL(SP), DIMENSION(nbands) :: magsun,magvega,filter_leff
   !Vega-like star spectrum for Vega magnitude zero-point
   !spectrum of Sun, for absolute mags of Sun
-  REAL(SP), DIMENSION(nspec)  :: vega_spec=0.,sun_spec=0.
+  !(all spectra are on the output wavelength grid of nspec points: the spectral
+  ! library's own grid (nspec_lib points) unless a grid was set with use_user_grid=1 /
+  ! user_lambda before SPS_SETUP, in which case every library is rebinned onto it)
+  INTEGER :: nspec = nspec_lib
+  INTEGER :: use_user_grid = 0
+  REAL(SP), ALLOCATABLE :: user_lambda(:)
+  REAL(SP), ALLOCATABLE :: vega_spec(:),sun_spec(:)
   !common wavelength and frequench arrays
-  REAL(SP), DIMENSION(nspec)  :: spec_lambda=0.,spec_nu=0.0
+  REAL(SP), ALLOCATABLE :: spec_lambda(:),spec_nu(:)
   !common arrays for resolution (sigma in km/s)
-  REAL(SP), DIMENSION(nspec)  :: spec_res=0.
+  REAL(SP), ALLOCATABLE :: spec_res(:)
 
   !arrays for stellar spectral information in HR diagram
   REAL(SP), DIMENSION(ndim_logt) :: speclib_logt=0.
@@ -830,15 +900,15 @@ MODULE SPS_VARS
   REAL(SP), DIMENSION(ntfull,nz) :: weight_ssp=0.
 
   !array for young and old ages
-  REAL(SP), DIMENSION(nspec) :: spec_young=0.,spec_old=0.
+  REAL(SP), ALLOCATABLE :: spec_young(:),spec_old(:)
 
   !array for full BPASS SSPs
-  REAL(SP), DIMENSION(nspec,nt,nz) :: bpass_spec_ssp=0.
+  REAL(SP), ALLOCATABLE :: bpass_spec_ssp(:,:,:)        !(nspec,nt,nz)
   REAL(SP), DIMENSION(nt,nz)       :: bpass_mass_ssp=0.
 
   !arrays for X-ray binaries
   REAL(SP), DIMENSION(nspec_xrb) :: lam_xrb=0.
-  REAL(SP), DIMENSION(nspec,nt_xrb,nz_xrb) :: spec_xrb=0.
+  REAL(SP), ALLOCATABLE :: spec_xrb(:,:,:)              !(nspec,nt_xrb,nz_xrb)
   REAL(SP), DIMENSION(nt_xrb) :: ages_xrb=0.0
   REAL(SP), DIMENSION(nz_xrb) :: zmet_xrb=0.0
 
@@ -862,11 +932,42 @@ MODULE SPS_VARS
      CHARACTER(50) :: imf_filename='', sfh_filename=''
   END TYPE PARAMS
 
+  !a star's spectrum as a weighted sum of library spectra (GETSPEC_REC), so that
+  !SSP_GEN can accumulate weights on library nodes instead of building one spectrum
+  !per isochrone point:  spec = MAX(coef*SUM_k w(k)*L(lib; i1(k),i2(k),i3(k)), tiny)
+  !and, for AGB stars with a dust shell (dlib = cstar+1 > 0),
+  !spec = SMOOTH_AGB_IR(spec) * SUM_m dw(m)*flux_dagb(:,dlib,dj(m),dk(m))
+  !lib: 1 speclib(:,zmet,iafe,i1,i2)  2 pagb_spec(:,i1,i2,i3)  3 wrn_spec(:,i1,zmet)
+  !     4 wrc_spec(:,i1,zmet)  5 agb_spec_o(:,i1)*lam^2/c  6 agb_spec_car(:,i1)
+  !     7 agb_spec_c(:,i1)*lam^2/c  8 wmb_spec(:,zmet,i1,i2)  9 wmb_spec2  10 wmb_spec3
+  TYPE SPECREC
+     INTEGER :: lib=0, n=0, dlib=0
+     INTEGER, DIMENSION(4)  :: i1=1, i2=1, i3=1, dj=1, dk=1
+     REAL(SP), DIMENSION(4) :: w=0., dw=0.
+     REAL(SP) :: coef=0.
+  END TYPE SPECREC
+
+  !SSP group cache (used when ssp_cache_on=1, set by the python-fsps driver): per
+  !metallicity and isochrone age, the IMF-weighted spectra of groups of stars whose
+  !weights scale with fbhb, sbss, redgb, agb, pagb, so that changes of these parameters
+  !only recombine the groups; delt, dell, agb_dust only recompute the AGB groups.
+  !ssp_regen_level for the next SSP_GEN call: 1 recombine, 2 AGB groups, 3 everything
+  INTEGER, PARAMETER :: nsspgrp=12
+  INTEGER :: ssp_cache_on=0, ssp_regen_level=3
+  TYPE SSPCACHE
+     LOGICAL :: valid=.FALSE.
+     REAL(KIND(1.0)), ALLOCATABLE :: grp(:,:,:)     !(nspec,nsspgrp,nt)
+     REAL(SP), ALLOCATABLE :: wimf(:,:)              !(nm,nt) IMF weights (IMF changes -> level 3)
+     REAL(SP), DIMENSION(nt) :: hbw0=0., sumwhb=0.  !HB weight and BHB template weight per age
+     INTEGER,  DIMENSION(nt) :: hbmod=0, hasbs=0    !BHB / BS geometry present at this age
+  END TYPE SSPCACHE
+  TYPE(SSPCACHE), ALLOCATABLE :: ssp_grpcache(:,:)    !(nz,nafe), allocated on first use
+
   !structure for the output of the compsp routine
   TYPE COMPSPOUT
      REAL(SP) :: age=0.,mass_csp=0.,lbol_csp=0.,sfr=0.,mdust=0.,mformed=0.
      REAL(SP), DIMENSION(nbands)  :: mags=0.
-     REAL(SP), DIMENSION(nspec)   :: spec=0.
+     REAL(SP), ALLOCATABLE        :: spec(:)
      REAL(SP), DIMENSION(nindx)   :: indx=0.
      REAL(SP), DIMENSION(nemline) :: emlines=0.
   END TYPE COMPSPOUT
@@ -879,7 +980,7 @@ MODULE SPS_VARS
   END TYPE SFHPARAMS
 
   TYPE TLSF
-     REAL(SP), DIMENSION(nspec) :: lsf=0.
+     REAL(SP), ALLOCATABLE :: lsf(:)
      REAL(SP) :: minlam=0.,maxlam=0.
   END TYPE TLSF
 
@@ -892,7 +993,7 @@ MODULE SPS_VARS
   TYPE OBSDAT
      REAL(SP)                    :: zred=0.,logsmass=0.
      REAL(SP), DIMENSION(nbands) :: mags=0.,magerr=0.
-     REAL(SP), DIMENSION(nspec)  :: spec=0.,specerr=99.
+     REAL(SP), ALLOCATABLE       :: spec(:),specerr(:)
   END TYPE OBSDAT
 
   !structure for using P(z) in chi2

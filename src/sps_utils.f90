@@ -257,6 +257,31 @@ MODULE SPS_UTILS
   END INTERFACE
 
   INTERFACE
+     FUNCTION REBINARR(xin,yin,xout)
+       USE sps_vars
+       REAL(SP), DIMENSION(:), INTENT(in) :: xin,yin
+       REAL(SP), INTENT(in), DIMENSION(:) :: xout
+       REAL(SP), DIMENSION(SIZE(xout)) :: rebinarr
+     END FUNCTION REBINARR
+  END INTERFACE
+
+  INTERFACE
+     FUNCTION TOSPEC(xin,yin)
+       USE sps_vars
+       REAL(SP), DIMENSION(:), INTENT(in) :: xin,yin
+       REAL(SP), DIMENSION(nspec) :: tospec
+     END FUNCTION TOSPEC
+  END INTERFACE
+
+  INTERFACE
+     FUNCTION TOSPECLOG(lxin,lyin)
+       USE sps_vars
+       REAL(SP), DIMENSION(:), INTENT(in) :: lxin,lyin
+       REAL(SP), DIMENSION(nspec) :: tospeclog
+     END FUNCTION TOSPECLOG
+  END INTERFACE
+
+  INTERFACE
      FUNCTION LOCATE(xx,x)
        USE sps_vars
        REAL(SP), DIMENSION(:), INTENT(IN) :: xx
