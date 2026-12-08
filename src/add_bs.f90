@@ -52,6 +52,12 @@ SUBROUTINE ADD_BS(s_bs,t,mini,mact,logl,logt,logg,phase, &
      tol   = ABS(msspl-logl(t,i))
   ENDDO
 
+  !no turn-off found below the first isochrone point (the first point is already
+  !>0.2 dex off the t~0 MS): logl(t,i-1) would be logl(t,0), out of bounds, and the
+  !stars were placed by extrapolation at negative masses (seen in the oldest MIST
+  !isochrones). Add no blue stragglers at this age.
+  IF (i.LT.2) RETURN
+
   !now add the BS stars
   DO k=1,nbs
 

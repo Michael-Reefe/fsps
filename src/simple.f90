@@ -10,7 +10,7 @@
 
   INTEGER :: i
   !define variable for SSP spectrum
-  REAL(SP), DIMENSION(ntfull,nafe,nspec)  :: spec_ssp
+  REAL(SP), ALLOCATABLE, DIMENSION(:,:,:) :: spec_ssp   !(ntfull,nafe,nspec), nspec known after SPS_SETUP
   !define variables for Mass and Lbol info
   REAL(SP), DIMENSION(ntfull,nafe)    :: mass_ssp,lbol_ssp
   CHARACTER(100) :: file1='', file2=''
@@ -33,6 +33,7 @@
                             !20 = solar metallacity
 
   CALL SPS_SETUP(pset%zmet) !read in the isochrones and spectral libraries
+  IF (.NOT.ALLOCATED(spec_ssp)) ALLOCATE(spec_ssp(ntfull,nafe,nspec))
 
   !define the parameter set.  These are the default values, specified 
   !in sps_vars.f90, but are explicitly included here for transparency
@@ -68,6 +69,7 @@
   !    or, even better (but slower), you can call SPS_SETUP(-1) and this will
   !    set up all the metallicities at once.
   CALL SPS_SETUP(pset%zmet)    !read in the isochrones and spectral libraries
+  IF (.NOT.ALLOCATED(spec_ssp)) ALLOCATE(spec_ssp(ntfull,nafe,nspec))
 
   !define the parameter set. 
   pset%sfh   = 1     !set SFH to "CSP"; sfh=1 means a normal tau model

@@ -10,7 +10,7 @@ PROGRAM LESSSIMPLE
   !    variables not explicitly defined here are defined in sps_vars.f90
   INTEGER :: i
   !define variable for SSP spectrum
-  REAL(SP), DIMENSION(ntfull,nspec)  :: spec_pz
+  REAL(SP), ALLOCATABLE, DIMENSION(:,:) :: spec_pz   !(ntfull,nspec), nspec known after SPS_SETUP
   !define variables for Mass and Lbol info
   REAL(SP), DIMENSION(ntfull)    :: mass_pz,lbol_pz
   CHARACTER(100) :: file2=''
@@ -31,6 +31,7 @@ PROGRAM LESSSIMPLE
 
   !here we have to read in all the librarries
   CALL SPS_SETUP(-1)
+  IF (.NOT.ALLOCATED(spec_pz)) ALLOCATE(spec_pz(ntfull,nspec))
 
   !compute all SSPs (i.e. at all Zs)
   !nz and the various *ssp_zz arrays are stored 

@@ -19,13 +19,15 @@ SUBROUTINE SPS_SETUP(zin)
   INTEGER :: n_isoc_dro
   CHARACTER(1) :: char,sqpah
   CHARACTER(6) :: zstype
+  !SPECTRA/ subdirectory of the btsettl / semiemp libraries
+  CHARACTER(8) :: libdir='BT-Settl'
   CHARACTER(5) :: zstype5
   CHARACTER(1) :: zstype1
   REAL(SP) :: dumr1,d1,d2,logage,x,a,zero=0.0,d,one=1.0,dz,dlam,junk
   CHARACTER(5), DIMENSION(nz) :: zlegend_str=''
   CHARACTER(5), DIMENSION(nzinit) :: zlegend_str2=''
   CHARACTER(5), DIMENSION(nz_xrb) :: zz_str_xrb=''
-  REAL(SP), DIMENSION(nspec) :: tspec=0.
+  REAL(SP), ALLOCATABLE, DIMENSION(:) :: tspec
   REAL(SP), DIMENSION(ntlam) :: tvega_lam=0.,tvega_spec=0.
   REAL(SP), DIMENSION(ntlam) :: tsun_lam=0.,tsun_spec=0.
   REAL(SP), DIMENSION(nlamwr) :: tlamwr=0.,tspecwr=0.
@@ -50,25 +52,64 @@ SUBROUTINE SPS_SETUP(zin)
   REAL(SP), DIMENSION(nagndust_spec)           :: agndust_lam=0.
   REAL(SP), DIMENSION(nagndust_spec,nagndust)  :: agndust_specinit=0.
   REAL(KIND(1.0)), ALLOCATABLE, DIMENSION(:,:,:,:,:) :: speclibinit
-  REAL(SP), DIMENSION(nspec,nzwmb,ndim_wmb_logt,ndim_wmb_logg) :: wmbsi=0.
+  REAL(SP), ALLOCATABLE, DIMENSION(:,:,:,:) :: wmbsi   !(nspec,nzwmb,ndim_wmb_logt,ndim_wmb_logg)
   REAL(SP), DIMENSION(nzwmb)     :: zwmb=0.
   REAL(SP), DIMENSION(nspec_wmb) :: wmb_lam=0.
   REAL(SP), DIMENSION(nspec_wmb,ndim_wmb_logt,ndim_wmb_logg) :: wmb_specinit=0.
-  REAL(SP), DIMENSION(nspec,nzwmb2,ndim_wmb_logt2,ndim_wmb_logg2) :: wmbsi2=0.
+  REAL(SP), ALLOCATABLE, DIMENSION(:,:,:,:) :: wmbsi2   !(nspec,nzwmb2,ndim_wmb_logt2,ndim_wmb_logg2)
   REAL(SP), DIMENSION(nzwmb2)     :: zwmb2=0.
   REAL(SP), DIMENSION(nspec_wmb2) :: wmb_lam2=0.
   REAL(SP), DIMENSION(nspec_wmb2,ndim_wmb_logt2,ndim_wmb_logg2) :: wmb_specinit2=0.
-  REAL(SP), DIMENSION(nspec,nzwmb3,ndim_wmb_logt3,ndim_wmb_logg3) :: wmbsi3=0.
+  REAL(SP), ALLOCATABLE, DIMENSION(:,:,:,:) :: wmbsi3   !(nspec,nzwmb3,ndim_wmb_logt3,ndim_wmb_logg3)
   REAL(SP), DIMENSION(nzwmb3)     :: zwmb3=0.
   REAL(SP), DIMENSION(nspec_wmb3) :: wmb_lam3=0.
   REAL(SP), DIMENSION(nspec_wmb3,ndim_wmb_logt3,ndim_wmb_logg3) :: wmb_specinit3=0.
   REAL(SP), DIMENSION(ntabmax)   :: lsflam=0.,lsfsig=0.
   REAL(SP), DIMENSION(30) :: g03lam=0., g03smc=0.
   REAL(SP), DIMENSION(nspec_xrb) :: tspec_xrb
+  !native wavelength grid and resolution of the primary spectral library
+  REAL(SP), DIMENSION(nspec_lib) :: lib_lambda, lib_res
+  REAL(KIND(1.0)), ALLOCATABLE, DIMENSION(:,:,:) :: tmplib
+  REAL(SP) :: dv
+  INTEGER :: hj, hk
 
   !---------------------------------------------------------------!
   !---------------------------------------------------------------!
 
+
+  !output wavelength grid: the primary library's own grid, or the grid set by the
+  !user (user_lambda, use_user_grid=1) onto which every library is rebinned
+  IF (use_user_grid.EQ.1) THEN
+     IF (isoc_type.EQ.'bpss') THEN
+        WRITE(*,*) 'SPS_SETUP ERROR: a user wavelength grid is not available with BPASS'
+        STOP
+     ENDIF
+     IF (.NOT.ALLOCATED(user_lambda)) THEN
+        WRITE(*,*) 'SPS_SETUP ERROR: use_user_grid=1 but user_lambda is not set'
+        STOP
+     ENDIF
+     nspec = SIZE(user_lambda)
+  ELSE
+     nspec = nspec_lib
+  ENDIF
+  IF (ALLOCATED(spec_lambda)) THEN
+     IF (SIZE(spec_lambda).NE.nspec) THEN
+        WRITE(*,*) 'SPS_SETUP ERROR: the output wavelength grid cannot change after setup'
+        STOP
+     ENDIF
+  ELSE
+     ALLOCATE(spec_lambda(nspec),spec_nu(nspec),spec_res(nspec),vega_spec(nspec),&
+          sun_spec(nspec),spec_young(nspec),spec_old(nspec),&
+          spec_xrb(nspec,nt_xrb,nz_xrb),lsfinfo%lsf(nspec))
+     IF (isoc_type.EQ.'bpss') ALLOCATE(bpass_spec_ssp(nspec,nt,nz))
+  ENDIF
+  spec_lambda=0.; spec_nu=0.; spec_res=0.; vega_spec=0.; sun_spec=0.
+  spec_young=0.; spec_old=0.; spec_xrb=0.; lsfinfo%lsf=0.
+  !(local work arrays sized by nspec are allocated only now that nspec is known)
+  ALLOCATE(tspec(nspec),wmbsi(nspec,nzwmb,ndim_wmb_logt,ndim_wmb_logg),&
+       wmbsi2(nspec,nzwmb2,ndim_wmb_logt2,ndim_wmb_logg2),&
+       wmbsi3(nspec,nzwmb3,ndim_wmb_logt3,ndim_wmb_logg3))
+  tspec=0.; wmbsi=0.; wmbsi2=0.; wmbsi3=0.
 
   !isochrone and full SSP arrays (allocatable: large when AFE_FLAG=1)
   IF (.NOT.ALLOCATED(mact_isoc)) THEN
@@ -144,7 +185,7 @@ SUBROUTINE SPS_SETUP(zin)
      OPEN(90,FILE=TRIM(SPS_HOME)//'/ISOCHRONES/BaSTI/zlegend'//&
           '.dat',STATUS='OLD',iostat=stat,ACTION='READ')
   ELSE IF (isoc_type.EQ.'mist') THEN
-     OPEN(90,FILE=TRIM(SPS_HOME)//'/ISOCHRONES/MIST/zlegend'//&
+     OPEN(90,FILE=TRIM(SPS_HOME)//'/ISOCHRONES/'//TRIM(mist_dir)//'/zlegend'//&
           '.dat',STATUS='OLD',iostat=stat,ACTION='READ')
   ELSE IF (isoc_type.EQ.'bpss') THEN
      OPEN(90,FILE=TRIM(SPS_HOME)//'/ISOCHRONES/BPASS/zlegend'//&
@@ -162,7 +203,16 @@ SUBROUTINE SPS_SETUP(zin)
   ENDIF
 
   ! the MIST zlegend.dat file is in a different format
-  IF (isoc_type.EQ.'mist') THEN
+  IF (isoc_type.EQ.'mist'.AND.mist_stock.EQ.1) THEN
+     !MIST v1.2: one tag per line, e.g. 'm2.50' = [Fe/H] -2.50
+     DO z=1,nz
+        READ(90,'(A5)') zlegend_str(z)
+        zstype5 = zlegend_str(z)
+        READ(zstype5(2:5),'(F4.2)') zlegend(z)
+        IF (zstype5(1:1).EQ.'m') zlegend(z) = -zlegend(z)
+        zlegend(z) = 10**zlegend(z) * zsol !convert to linear units
+     ENDDO
+  ELSE IF (isoc_type.EQ.'mist') THEN
      DO z=1,nz
         READ(90,'(A4,F6.2)') zlegend_str(z), zlegend(z)
         zlegend(z) = 10**zlegend(z) * zsol !convert to linear units
@@ -248,6 +298,8 @@ SUBROUTINE SPS_SETUP(zin)
 
   IF (isoc_type.NE.'bpss') THEN
 
+  IF (spec_type.EQ.'semiemp') libdir = 'SEMIEMP'
+
   !read in wavelength array and spectral metallicity grid
   IF (spec_type.EQ.'miles') THEN
      OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/MILES/miles.lambda',&
@@ -263,29 +315,51 @@ SUBROUTINE SPS_SETUP(zin)
           STATUS='OLD',iostat=stat,ACTION='READ')
      OPEN(94,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//TRIM(spec_type)//'/'//TRIM(spec_type)//'.res',&
           STATUS='OLD',iostat=stat,ACTION='READ')
-  ELSE IF (spec_type.EQ.'btsettl') THEN
-     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/'//TRIM(spec_type)//'.lambda',&
+  ELSE IF (spec_type.EQ.'btsettl'.OR.spec_type.EQ.'semiemp') THEN
+     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/'//TRIM(libdir)//'/'//TRIM(spec_type)//'.lambda',&
           STATUS='OLD',iostat=stat,ACTION='READ')
-     OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/zlegend.dat',&
+     OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/'//TRIM(libdir)//'/zlegend.dat',&
           STATUS='OLD',iostat=stat,ACTION='READ')
-     OPEN(94,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/'//TRIM(spec_type)//'.res',&
+     OPEN(94,FILE=TRIM(SPS_HOME)//'/SPECTRA/'//TRIM(libdir)//'/'//TRIM(spec_type)//'.res',&
           STATUS='OLD',iostat=stat,ACTION='READ')
   ENDIF
   IF (stat.NE.0) THEN
      WRITE(*,*) 'SPS_SETUP ERROR: wavelength grid cannot be opened'
      STOP
   ENDIF
-  DO i=1,nspec
-     READ(91,*) spec_lambda(i)
+  DO i=1,nspec_lib
+     READ(91,*) lib_lambda(i)
   ENDDO
   CLOSE(91)
 
   !read in spectral resolution
   ! units are km/s (sigma)
-  DO i=1,nspec
-     READ(94,*) spec_res(i)
+  DO i=1,nspec_lib
+     READ(94,*) lib_res(i)
   ENDDO
   CLOSE(94)
+
+  IF (use_user_grid.EQ.1) THEN
+     spec_lambda = user_lambda
+     !resolution on the user grid: the library's sigma, broadened by the binning
+     !onto output pixels (a box of width dv km/s, variance dv^2/12) where the library
+     !resolution is known (>0); unknown (<=0) stays as in the library
+     DO i=1,nspec
+        IF (i.EQ.1) THEN
+           dv = (spec_lambda(2)-spec_lambda(1))/spec_lambda(1)*clight/1E13
+        ELSE IF (i.EQ.nspec) THEN
+           dv = (spec_lambda(nspec)-spec_lambda(nspec-1))/spec_lambda(nspec)*clight/1E13
+        ELSE
+           dv = 0.5*(spec_lambda(i+1)-spec_lambda(i-1))/spec_lambda(i)*clight/1E13
+        ENDIF
+        spec_res(i) = linterp(lib_lambda,lib_res,MIN(MAX(spec_lambda(i),&
+             lib_lambda(1)),lib_lambda(nspec_lib)))
+        IF (spec_res(i).GT.0.0) spec_res(i) = SQRT(spec_res(i)**2+dv**2/12.)
+     ENDDO
+  ELSE
+     spec_lambda = lib_lambda
+     spec_res    = lib_res
+  ENDIF
 
   !read in primary logg and logt arrays
   IF (spec_type.EQ.'miles') THEN
@@ -314,15 +388,15 @@ SUBROUTINE SPS_SETUP(zin)
         READ(91,*) speclib_logg(i)
      ENDDO
      CLOSE(91)
-  ELSE IF (spec_type.EQ.'btsettl') THEN
-     !BT-Settl native (log Teff, logg) grid
-     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/logt.dat',&
+  ELSE IF (spec_type.EQ.'btsettl'.OR.spec_type.EQ.'semiemp') THEN
+     !BT-Settl native (log Teff, logg) grid (shared by the semi-empirical library)
+     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/'//TRIM(libdir)//'/logt.dat',&
            STATUS='OLD',iostat=stat,ACTION='READ')
      DO i=1,ndim_logt
         READ(91,*) speclib_logt(i)
      ENDDO
      CLOSE(91)
-     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/logg.dat',&
+     OPEN(91,FILE=TRIM(SPS_HOME)//'/SPECTRA/'//TRIM(libdir)//'/logg.dat',&
            STATUS='OLD',iostat=stat,ACTION='READ')
      DO i=1,ndim_logg
         READ(91,*) speclib_logg(i)
@@ -358,19 +432,19 @@ SUBROUTINE SPS_SETUP(zin)
            OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/MILES/imiles_z'&
                 //zstype//'.spectra.bin',FORM='UNFORMATTED',&
                 STATUS='OLD',iostat=stat,ACTION='READ',access='direct',&
-                recl=nspec*ndim_logg*ndim_logt*4)
+                recl=nspec_lib*ndim_logg*ndim_logt*4)
         ELSE IF (spec_type(1:3).EQ.'c3k') THEN
            OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/C3K/'//TRIM(spec_type)//'/'//TRIM(spec_type)//&
                 '_feh'//zlegend_str2(z)//'_afe'//afe_str(aa)//'.spec.bin',&
                 FORM='UNFORMATTED',&
                 STATUS='OLD',iostat=stat,ACTION='READ',access='direct',&
-                recl=nspec*ndim_logg*ndim_logt*4)
-        ELSE IF (spec_type.EQ.'btsettl') THEN
-           !BT-Settl library is [a/Fe]=0 only (nafeinit=1)
-           OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/BT-Settl/'//spec_type//'_z'&
+                recl=nspec_lib*ndim_logg*ndim_logt*4)
+        ELSE IF (spec_type.EQ.'btsettl'.OR.spec_type.EQ.'semiemp') THEN
+           !BT-Settl and semi-empirical libraries are [a/Fe]=0 only (nafeinit=1)
+           OPEN(92,FILE=TRIM(SPS_HOME)//'/SPECTRA/'//TRIM(libdir)//'/'//spec_type//'_z'&
                 //zstype//'.spectra.bin',FORM='UNFORMATTED',&
                 STATUS='OLD',iostat=stat,ACTION='READ',access='direct',&
-                recl=nspec*ndim_logg*ndim_logt*4)
+                recl=nspec_lib*ndim_logg*ndim_logt*4)
         ENDIF
         IF (stat.NE.0) THEN
            WRITE(*,*) 'SPS_SETUP ERROR: '//spec_type//&
@@ -378,7 +452,19 @@ SUBROUTINE SPS_SETUP(zin)
            STOP
         ENDIF
 
-        READ(92,rec=1) speclibinit(:,z,aa,:,:)
+        IF (use_user_grid.EQ.1) THEN
+           IF (.NOT.ALLOCATED(tmplib)) ALLOCATE(tmplib(nspec_lib,ndim_logt,ndim_logg))
+           READ(92,rec=1) tmplib
+           DO i=1,ndim_logt
+              DO j=1,ndim_logg
+                 IF (MAXVAL(tmplib(:,i,j)).LE.0.0) CYCLE
+                 speclibinit(:,z,aa,i,j) = REAL(MAX(rebinarr(lib_lambda,&
+                      REAL(tmplib(:,i,j),SP),spec_lambda),0.0_sp),KIND(1.0))
+              ENDDO
+           ENDDO
+        ELSE
+           READ(92,rec=1) speclibinit(:,z,aa,:,:)
+        ENDIF
         CLOSE(92)
 
      ENDDO
@@ -425,11 +511,20 @@ SUBROUTINE SPS_SETUP(zin)
              dz*LOG10(speclibinit(:,i1+1,nafei,:,:)+tiny_number)
 
         speclib(:,z,aa,:,:) = 10**speclib(:,z,aa,:,:)
+        !(as for the hot-star grids below: nodes missing at a weighted bracketing metallicity)
+        DO hj=1,ndim_logt
+           DO hk=1,ndim_logg
+              IF ((dz.LT.1.0.AND.MAXVAL(speclibinit(:,i1,nafei,hj,hk)).LE.tiny30).OR.&
+                   (dz.GT.0.0.AND.MAXVAL(speclibinit(:,i1+1,nafei,hj,hk)).LE.tiny30)) &
+                   speclib(:,z,aa,hj,hk) = 0.0
+           ENDDO
+        ENDDO
 
      ENDDO
   ENDDO
 
   DEALLOCATE(speclibinit)
+
 
   !--------------Read WMBasic Grid from JJ Eldridge----------------;
 
@@ -561,8 +656,7 @@ SUBROUTINE SPS_SETUP(zin)
      !input spectral grid
      DO i=1,ndim_wmb_logt
         DO j=1,ndim_wmb_logg
-         wmbsi(:,z,i,j) = MAX(linterparr(wmb_lam,wmb_specinit(:,i,j),&
-               spec_lambda),tiny_number)
+         wmbsi(:,z,i,j) = MAX(TOSPEC(wmb_lam,wmb_specinit(:,i,j)),tiny_number)
         ENDDO
      ENDDO
 
@@ -588,6 +682,16 @@ SUBROUTINE SPS_SETUP(zin)
      wmb_spec(:,z,:,:) = (1-dz)*LOG10(wmbsi(:,i1,:,:)+tiny_number) + &
           dz*LOG10(wmbsi(:,i1+1,:,:)+tiny_number)
      wmb_spec(:,z,:,:) = 10**wmb_spec(:,z,:,:)
+
+     !a node present at only one of the two bracketing metallicities (where both carry weight)
+     !is missing here: the log-interpolation with the empty node would otherwise give a spectrum
+     !with its flux suppressed by orders of magnitude that still passes the 'present' test
+     DO hj=1,ndim_wmb_logt
+        DO hk=1,ndim_wmb_logg
+           IF ((dz.LT.1.0.AND.MAXVAL(wmbsi(:,i1,hj,hk)).LE.tiny30).OR.&
+                (dz.GT.0.0.AND.MAXVAL(wmbsi(:,i1+1,hj,hk)).LE.tiny30)) wmb_spec(:,z,hj,hk) = 0.0
+        ENDDO
+     ENDDO
 
   ENDDO
 
@@ -615,8 +719,7 @@ SUBROUTINE SPS_SETUP(zin)
       !input spectral grid
       DO i=1,ndim_wmb_logt2
          DO j=1,ndim_wmb_logg2
-            wmbsi2(:,z,i,j) = MAX(linterparr(wmb_lam2,wmb_specinit2(:,i,j),&
-                  spec_lambda),tiny_number)
+            wmbsi2(:,z,i,j) = MAX(TOSPEC(wmb_lam2,wmb_specinit2(:,i,j)),tiny_number)
          ENDDO
       ENDDO
 
@@ -643,6 +746,16 @@ SUBROUTINE SPS_SETUP(zin)
             dz*LOG10(wmbsi2(:,i1+1,:,:)+tiny_number)
       wmb_spec2(:,z,:,:) = 10**wmb_spec2(:,z,:,:)
 
+      !a node present at only one of the two bracketing metallicities (where both carry weight)
+      !is missing here: the log-interpolation with the empty node would otherwise give a spectrum
+      !with its flux suppressed by orders of magnitude that still passes the 'present' test
+      DO hj=1,ndim_wmb_logt2
+         DO hk=1,ndim_wmb_logg2
+            IF ((dz.LT.1.0.AND.MAXVAL(wmbsi2(:,i1,hj,hk)).LE.tiny30).OR.&
+                 (dz.GT.0.0.AND.MAXVAL(wmbsi2(:,i1+1,hj,hk)).LE.tiny30)) wmb_spec2(:,z,hj,hk) = 0.0
+         ENDDO
+      ENDDO
+
    ENDDO
 
    OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/PoWR/PoWR_zlegend.dat',&
@@ -668,8 +781,7 @@ SUBROUTINE SPS_SETUP(zin)
       !input spectral grid
       DO i=1,ndim_wmb_logt3
          DO j=1,ndim_wmb_logg3
-            wmbsi3(:,z,i,j) = MAX(linterparr(wmb_lam3,wmb_specinit3(:,i,j),&
-                  spec_lambda),tiny_number)
+            wmbsi3(:,z,i,j) = MAX(TOSPEC(wmb_lam3,wmb_specinit3(:,i,j)),tiny_number)
          ENDDO
       ENDDO
 
@@ -695,6 +807,16 @@ SUBROUTINE SPS_SETUP(zin)
       wmb_spec3(:,z,:,:) = (1-dz)*LOG10(wmbsi3(:,i1,:,:)+tiny_number) + &
             dz*LOG10(wmbsi3(:,i1+1,:,:)+tiny_number)
       wmb_spec3(:,z,:,:) = 10**wmb_spec3(:,z,:,:)
+
+      !a node present at only one of the two bracketing metallicities (where both carry weight)
+      !is missing here: the log-interpolation with the empty node would otherwise give a spectrum
+      !with its flux suppressed by orders of magnitude that still passes the 'present' test
+      DO hj=1,ndim_wmb_logt3
+         DO hk=1,ndim_wmb_logg3
+            IF ((dz.LT.1.0.AND.MAXVAL(wmbsi3(:,i1,hj,hk)).LE.tiny30).OR.&
+                 (dz.GT.0.0.AND.MAXVAL(wmbsi3(:,i1+1,hj,hk)).LE.tiny30)) wmb_spec3(:,z,hj,hk) = 0.0
+         ENDDO
+      ENDDO
 
    ENDDO
 
@@ -762,8 +884,7 @@ SUBROUTINE SPS_SETUP(zin)
 
   !interpolate to the main spectral grid
   DO i=1,n_agb_o
-     agb_spec_o(:,i) = MAX(linterparr(agb_lam,agb_specinit_o(:,i),&
-          spec_lambda),tiny_number)
+     agb_spec_o(:,i) = MAX(TOSPEC(agb_lam,agb_specinit_o(:,i)),tiny_number)
   ENDDO
 
   !read in TP-AGB C-rich spectra
@@ -784,8 +905,7 @@ SUBROUTINE SPS_SETUP(zin)
 
   !interpolate to the main spectral grid
   DO i=1,n_agb_c
-     agb_spec_c(:,i) = MAX(linterparr(agb_lam,agb_specinit_c(:,i),&
-          spec_lambda),tiny_number)
+     agb_spec_c(:,i) = MAX(TOSPEC(agb_lam,agb_specinit_c(:,i)),tiny_number)
   ENDDO
 
   !---------Read in Aringer carbon star library---------!
@@ -824,8 +944,7 @@ SUBROUTINE SPS_SETUP(zin)
 
   !interpolate to the main spectral grid
   DO i=1,n_agb_car
-     agb_spec_car(:,i) = MAX(linterparr(aringer_lam,aringer_specinit(:,i),&
-          spec_lambda),tiny_number)
+     agb_spec_car(:,i) = MAX(TOSPEC(aringer_lam,aringer_specinit(:,i)),tiny_number)
   ENDDO
 
   !------------read in post-AGB spectra from Rauch 2003------------;
@@ -919,8 +1038,7 @@ SUBROUTINE SPS_SETUP(zin)
   DO j=1,2
      DO i=1,ndim_pagb_logt
         DO k=1,ndim_pagb_logg
-            pagb_spec(:,j,i,k) = MAX(linterparr(pagb_lam,pagb_specinit(:,j,i,k),&
-                  spec_lambda),tiny_number)
+            pagb_spec(:,j,i,k) = MAX(TOSPEC(pagb_lam,pagb_specinit(:,j,i,k)),tiny_number)
         ENDDO
      ENDDO
   ENDDO
@@ -995,8 +1113,7 @@ SUBROUTINE SPS_SETUP(zin)
      DO i=1,ndim_wr
         tspecwr = (1-dz)*LOG10(twrn(:,i,i1)+tiny_number) + &
              dz*LOG10(twrn(:,i,i1+1)+tiny_number)
-        wrn_spec(:,i,j) = 10**linterparr(LOG10(tlamwr),tspecwr,&
-             LOG10(spec_lambda))-tiny_number
+        wrn_spec(:,i,j) = TOSPECLOG(LOG10(tlamwr),tspecwr)-tiny_number
      ENDDO
   ENDDO
 
@@ -1034,8 +1151,7 @@ SUBROUTINE SPS_SETUP(zin)
      DO i=1,ndim_wr
         tspecwr = (1-dz)*LOG10(twrc(:,i,i1)+tiny_number) + &
              dz*LOG10(twrc(:,i,i1+1)+tiny_number)
-        wrc_spec(:,i,j) = 10**linterparr(LOG10(tlamwr),tspecwr,&
-             LOG10(spec_lambda))-tiny_number
+        wrc_spec(:,i,j) = TOSPECLOG(LOG10(tlamwr),tspecwr)-tiny_number
      ENDDO
   ENDDO
 
@@ -1060,8 +1176,13 @@ SUBROUTINE SPS_SETUP(zin)
              '/ISOCHRONES/PARSEC/isoc_z'//&
              zstype//'.dat',STATUS='OLD', IOSTAT=stat,ACTION='READ')
         !open MIST isochrones
-        IF (isoc_type.EQ.'mist') OPEN(97,FILE=TRIM(SPS_HOME)//&
-             '/ISOCHRONES/MIST/isoc_feh_'//TRIM(zlegend_str(z))//'_afe_'&
+        IF (isoc_type.EQ.'mist'.AND.mist_stock.EQ.1) OPEN(97,FILE=&
+             TRIM(SPS_HOME)//'/ISOCHRONES/'//TRIM(mist_dir)//'/isoc_z'//&
+             TRIM(zlegend_str(z))//'.dat',STATUS='OLD',&
+             IOSTAT=stat,ACTION='READ')
+        IF (isoc_type.EQ.'mist'.AND.mist_stock.EQ.0) OPEN(97,FILE=&
+             TRIM(SPS_HOME)//'/ISOCHRONES/'//TRIM(mist_dir)//'/isoc_feh_'//&
+             TRIM(zlegend_str(z))//'_afe_'&
              //afe_str_iso(aa)//'_vvcrit0.4_full.dat',STATUS='OLD',&
              IOSTAT=stat,ACTION='READ')
         !open BaSTI isochrones
@@ -1230,8 +1351,13 @@ SUBROUTINE SPS_SETUP(zin)
      DO j=1,numin_dustem*2
         !the dust models only extend to 1um
         jj = locate(spec_lambda/1E4,one)
-        dustem2_dustem(jj:,k,j) = linterparr(lambda_dustem,&
-             dustem_dustem(:,j),spec_lambda(jj:))
+        IF (use_user_grid.EQ.1) THEN
+           dustem2_dustem(jj:,k,j) = rebinarr(lambda_dustem,&
+                dustem_dustem(:,j),spec_lambda(jj:))
+        ELSE
+           dustem2_dustem(jj:,k,j) = linterparr(lambda_dustem,&
+                dustem_dustem(:,j),spec_lambda(jj:))
+        ENDIF
      ENDDO
 
   ENDDO
@@ -1267,7 +1393,7 @@ SUBROUTINE SPS_SETUP(zin)
            STOP
         ENDIF
         !interpolate the dust spectra onto the master wavelength array
-        jj = locate(spec_lambda,lambda_dagb(1))
+        jj = MAX(locate(spec_lambda,lambda_dagb(1)),1)
         flux_dagb(jj:,1,i,j) = linterparr(lambda_dagb(1:nlam),&
              fluxin_dagb(1:nlam),spec_lambda(jj:))
      ENDDO
@@ -1296,7 +1422,7 @@ SUBROUTINE SPS_SETUP(zin)
            STOP
         ENDIF
         !interpolate the dust spectra onto the master wavelength array
-        jj = locate(spec_lambda,lambda_dagb(1))
+        jj = MAX(locate(spec_lambda,lambda_dagb(1)),1)
         flux_dagb(jj:,2,i,j) = linterparr(lambda_dagb(1:nlam),&
              fluxin_dagb(1:nlam),spec_lambda(jj:))
      ENDDO
@@ -1331,7 +1457,7 @@ SUBROUTINE SPS_SETUP(zin)
   ALLOCATE(agndust_spec(nspec,nagndust))
   agndust_spec = 0.0
 
-  i1 = locate(spec_lambda,agndust_lam(1))
+  i1 = MAX(locate(spec_lambda,agndust_lam(1)),1)
   i2 = locate(spec_lambda,agndust_lam(nagndust_spec))
   DO i=1,nagndust
      agndust_spec(i1:i2,i) = 10**linterparr(LOG10(agndust_lam),&
@@ -1558,7 +1684,7 @@ SUBROUTINE SPS_SETUP(zin)
      DO i=1,nt_xrb
         READ(98,*) tspec_xrb
         !interpolate to the main wavelength array
-        spec_xrb(:,i,j) = MAX(linterparr(lam_xrb,tspec_xrb,spec_lambda),tiny_number)
+        spec_xrb(:,i,j) = MAX(TOSPEC(lam_xrb,tspec_xrb),tiny_number)
      ENDDO
      CLOSE(98)
   ENDDO

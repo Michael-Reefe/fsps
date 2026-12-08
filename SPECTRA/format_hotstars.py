@@ -1,8 +1,9 @@
 #!/usr/bin/env python
 """
-Rebuild the hot-star libraries used by fsps_dev on the new standard wavelength
-grid (format_btsettl_husser_alpha0.make_wavelength_grid: 14236 points, 0.9 A in
-3500-7430 A), replacing the notebooks
+Rebuild the hot-star libraries used by fsps_dev on the wavelength grid of the semi-empirical
+library (SPECTRA/SEMIEMP/semiemp.lambda: 22485 points; 0.9 A in 3540-7400 A, 50 km/s to 5.5 um;
+before 2026-12 the 14236-point BT-Settl grid of format_btsettl_husser_alpha0 was used),
+replacing the notebooks
 
     format_brownspec2025.ipynb       -> Hot_spectra/Brown1996/       (TLUSTY, Brown)
     format_wmbasic_leitherer.ipynb   -> Hot_spectra/Leitherer2010/   (WM-Basic + Brown)
@@ -56,7 +57,9 @@ from format_btsettl_husser_alpha0 import make_wavelength_grid, airtovac, rebin, 
 SPS_HOME = os.path.abspath(os.path.join(HERE, '..'))
 HOT = os.path.join(SPS_HOME, 'SPECTRA', 'Hot_spectra')
 VAL = os.path.join(HOT, 'validation')
-OLD_HOT = os.path.expanduser('~/Dropbox/Astrophysics/fsps_dev/SPECTRA/Hot_spectra')   # 5547-grid outputs
+# previous outputs, for the regression plots (copy Hot_spectra here before rebuilding in place)
+OLD_HOT = os.environ.get('HOT_OLD', os.path.expanduser('~/Dropbox/Astrophysics/fsps_dev/SPECTRA/Hot_spectra'))
+GRID_FILE = os.path.join(SPS_HOME, 'SPECTRA', 'SEMIEMP', 'semiemp.lambda')
 ST = os.path.expanduser('~/Dropbox/Astrophysics/stellar_templates')
 BROWN_DIR = os.path.join(ST, 'brownspec_resamp')
 LEITH_DIR = os.path.join(ST, 'galaxy', 'lejeune')
@@ -69,7 +72,7 @@ BROWN_TEFF = np.concatenate((np.arange(10000, 13000, 500), np.arange(13000, 2000
                              np.arange(50000, 120000, 5000), np.arange(120000, 200000, 20000),
                              np.arange(200000, 250000 + 25000, 25000)))
 BROWN_LOGG = np.arange(2., 8.75, 0.25)
-BROWN_LOGZ = np.array([-2., -1., 0.])
+BROWN_LOGZ = np.array([-2., -1., 0., 0.5])           # z+050 added 2026-12 (tlusty205/specfinal)
 # Leitherer 2010 WM-Basic (format_wmbasic_leitherer.ipynb)
 LEITH_LOGZ = np.array([-1.3, -0.7, -0.4, 0.0, 0.3])
 LEITH_ZSTR = ['m13', 'm07', 'm04', 'p00', 'p03']
@@ -281,10 +284,9 @@ def build_leitherer(wave, brown):
             f = rebin(w_in[okw], np.clip(S[k][okw], 0, None), wave) * wave**2 / C_ANG / (4 * np.pi)
             cov = f > 0
             wmb[k] = f / np.median(f[cov])
-        # Brown in 3-D, with the notebook's super-solar hack (solar Brown used at +0.3)
+        # Brown in 3-D (logT, logg, [M/H]); with the +0.5 grid, +0.3 is interpolated (the notebook
+        # relabelled the solar Brown grid as +0.3 when the grid stopped at solar)
         bz = BROWN_LOGZ.copy()
-        if logz > 0:
-            bz[-1] = logz
         P, V = [], []
         for kz, z in enumerate(BROWN_LOGZ):
             c = brown[z]
@@ -637,7 +639,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('which', nargs='?', default='all', choices=['all', 'brown', 'leitherer', 'powr_ob', 'powr_wr'])
     args = ap.parse_args()
-    wave = make_wavelength_grid()
+    wave = np.loadtxt(GRID_FILE)
     os.makedirs(VAL, exist_ok=True)
     log(f'format_hotstars {time.strftime("%Y-%m-%d %H:%M")}: grid {len(wave)} points; all FSPS nspec_wmb* '
         f'and nlamwr must equal {len(wave)}')
