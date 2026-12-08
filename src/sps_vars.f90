@@ -63,6 +63,17 @@ MODULE SPS_VARS
 #define MIST 1
 #endif
 
+!------choose which MIST isochrone grid is used (only with MIST=1)------!
+! MIST_STOCK=1: the original MIST v1.2 isochrones distributed with stock FSPS
+!   (ISOCHRONES/MIST_v1.2/isoc_z{m,p}X.XX.dat; 12 [Fe/H] from -2.5 to +0.5,
+!   Z_sun=0.0142, [a/Fe]=0 only, so nafe=1 regardless of AFE_FLAG)
+! MIST_STOCK=0: the newer upstream MIST grid
+!   (ISOCHRONES/MIST/isoc_feh_*_afe_*_vvcrit0.4_full.dat; 13 [Fe/H],
+!   Z_sun=0.0185, 5 [a/Fe] when AFE_FLAG=1)
+#ifndef MIST_STOCK
+#define MIST_STOCK 1
+#endif
+
 #ifndef PADOVA
 #define PADOVA 0
 #endif
@@ -271,6 +282,15 @@ MODULE SPS_VARS
 
   !flag indicating type of isochrones to use
   !and number of metallicities in the set
+  !MIST grid selection (see MIST_STOCK above); used by sps_setup
+#if (MIST_STOCK)
+  INTEGER, PARAMETER :: mist_stock = 1
+  CHARACTER(9), PARAMETER :: mist_dir = 'MIST_v1.2'
+#else
+  INTEGER, PARAMETER :: mist_stock = 0
+  CHARACTER(4), PARAMETER :: mist_dir = 'MIST'
+#endif
+
 #if (BASTI)
   REAL(SP), PARAMETER :: zsol = 0.020
   CHARACTER(4), PARAMETER :: isoc_type = 'bsti'
@@ -290,14 +310,22 @@ MODULE SPS_VARS
   INTEGER, PARAMETER :: nz=4
   INTEGER, PARAMETER :: nafe=1
 #elif (MIST)
-  REAL(SP), PARAMETER :: zsol = 0.0185
   CHARACTER(4), PARAMETER :: isoc_type = 'mist'
   INTEGER, PARAMETER :: nt=107
+#if (MIST_STOCK)
+  !original MIST v1.2 ([a/Fe]=0 only)
+  REAL(SP), PARAMETER :: zsol = 0.0142
+  INTEGER, PARAMETER :: nz=12
+  INTEGER, PARAMETER :: nafe=1
+#else
+  !newer upstream MIST grid
+  REAL(SP), PARAMETER :: zsol = 0.0185
   INTEGER, PARAMETER :: nz=13
 #if (AFE_FLAG)
   INTEGER, PARAMETER :: nafe=5
 #else
   INTEGER, PARAMETER :: nafe=1
+#endif
 #endif
 #elif (PARSEC)
   REAL(SP), PARAMETER :: zsol = 0.01524
@@ -319,10 +347,10 @@ MODULE SPS_VARS
   INTEGER, PARAMETER :: nafe=1
 #endif
 
-  !DRO3 isochrone parameters (used in conjunction with the standard isochrones)
+  !DRO3 blue-HB point sets (Dorman, Rood & O'Connell 1993 tracks in steady
+  !state; see ISOCHRONES/DRO3/format_dro3_steady.py), used with fbhb>0
   REAL(SP), PARAMETER :: zsol_dro=0.0169
-  INTEGER, PARAMETER :: nt_dro=16
-  INTEGER, PARAMETER :: nm_dro=500
+  INTEGER, PARAMETER :: nm_dro=2500   !max points per composition
   INTEGER, PARAMETER :: nz_dro=8
 
   !flag indicating type of spectral library to use
@@ -408,7 +436,7 @@ MODULE SPS_VARS
   !alpha variations are handled with response functions when fitting.
   INTEGER, PARAMETER :: nafeinit=1
   CHARACTER(4), DIMENSION(nafeinit), PARAMETER :: afe_str='+0.0'
-#if (AFE_FLAG && MIST)
+#if (AFE_FLAG && MIST && !MIST_STOCK)
   !AFE_FLAG=1: alpha-enhanced MIST isochrones (nafe=5) are paired with these
   ![a/Fe]=0 spectra (the nafe>1, nafeinit=1 branch in sps_setup). The
   !isochrone file tags and the [a/Fe] values used for interpolation
@@ -479,8 +507,9 @@ MODULE SPS_VARS
   INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=5547
   CHARACTER(4), PARAMETER :: hot_spec_type = 'powr'
 #elif (BROWN)
+  !Brown1996/TLUSTY: Z = 0.0001, 0.0013, 0.0134, 0.0424 ([Z/H] -2, -1, 0, +0.5)
   INTEGER, PARAMETER :: ndim_wmb_logt=47,ndim_wmb_logg=27
-  INTEGER, PARAMETER :: nzwmb=3, nspec_wmb=5547
+  INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=5547
   CHARACTER(5), PARAMETER :: hot_spec_type = 'brown'
 #elif (LEITH)
   INTEGER, PARAMETER :: ndim_wmb_logt=20,ndim_wmb_logg=8
@@ -786,16 +815,16 @@ MODULE SPS_VARS
   REAL(SP), DIMENSION(nz,nafe,nt,nm) :: mact_isoc=0.,logl_isoc=0.,&
        logt_isoc=0.,logg_isoc=0.,ffco_isoc=0.,phase_isoc=0.,&
        mini_isoc=0.,lmdot_isoc=0.
-  !arrays for the DRO3 isochrone data
-  REAL(SP), DIMENSION(nz_dro,nt_dro,nm_dro) :: mact_dro=0.,mini_dro=0.,&
-       logl_dro=0.,logt_dro=0.,logg_dro=0.,mc_dro=0.,y_dro=0.,z_dro=0.
+  !arrays for the DRO3 blue-HB point sets: one row per original DRO3 model,
+  !w_dro = p(track)*dt normalised to 1 per composition
+  REAL(SP), DIMENSION(nz_dro,nm_dro) :: mact_dro=0.,logl_dro=0.,&
+       logt_dro=0.,logg_dro=0.,w_dro=0.
+  INTEGER, DIMENSION(nz_dro) :: npts_dro=0
 
   !arrays holding the number of mass elements for each isochrone,
   !the age of each isochrone, and the metallicity of each isochrone
   INTEGER, DIMENSION(nz,nafe,nt)  :: nmass_isoc=0
-  INTEGER, DIMENSION(nz_dro,nt_dro) :: nmass_dro=0
   REAL(SP), DIMENSION(nz,nafe,nt) :: timestep_isoc=0.
-  REAL(SP), DIMENSION(nz_dro,nt_dro) :: timestep_dro=0.
   REAL(SP), DIMENSION(nz)    :: zlegend=-99.
   REAL(SP), DIMENSION(nzinit):: zlegendinit=-99.
   REAL(SP), DIMENSION(nz_dro) :: zlegend_dro=-99.
@@ -814,9 +843,9 @@ MODULE SPS_VARS
  
   INTEGER, PARAMETER :: nfbhb=8, nsbss=1, ndell=1, ndelt=1
   REAL(SP), DIMENSION(nfbhb) :: fbhb_legend = (/ 0., 0.01, 0.03, 0.05, 0.1, 0.3, 0.5, 1.0 /)
-  REAL(SP), DIMENSION(nsbss) :: sbss_legend = (/ 0., /)
-  REAL(SP), DIMENSION(ndell) :: dell_legend = (/ 0., /)
-  REAL(SP), DIMENSION(ndelt) :: delt_legend = (/ 0., /)
+  REAL(SP), DIMENSION(nsbss) :: sbss_legend = (/ 0. /)
+  REAL(SP), DIMENSION(ndell) :: dell_legend = (/ 0. /)
+  REAL(SP), DIMENSION(ndelt) :: delt_legend = (/ 0. /)
 
   !array for ssp weights
   REAL(SP), DIMENSION(ntfull,nz) :: weight_ssp=0.
