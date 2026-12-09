@@ -236,8 +236,9 @@ SUBROUTINE GETSPEC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,spec)
   !use WMBasic grid from JJ Eldridge for T>25,000K MS stars
   !--> with hot_spec_type 'brown', stars at T >= logt_cut and logg >= logg_cut take hot-star spectra:
   !    MS stars (0), blue stragglers (7), other hot post-MS stars (2-4: blue supergiants, extreme HB)
-  !    try PoWR first (non-LTE, winds), then Leitherer2010 (WM-Basic + Brown; fills holes in the
-  !    PoWR grid), then Brown/TLUSTY; modified-HB stars (8) and post-AGB stars (6) use
+  !    try Leitherer2010 first (WM-Basic + Brown), then PoWR (non-LTE, winds; covers
+  !    15-25 kK and the holes of the Leitherer grid), then Brown/TLUSTY; modified-HB
+  !    stars (8) and post-AGB stars (6) use
   !    Brown/TLUSTY (post-AGB above 50 kK at any logg, and down to logt_cut where
   !    logg >= logg_cut). PoWR and Leitherer2010 are used only inside their (logT, logg)
   !    range and only where all four bracketing models exist; Brown is used where all four
@@ -263,11 +264,11 @@ SUBROUTINE GETSPEC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,spec)
              .AND.loggi.GE.wmb_logg2(1).AND.loggi.LE.wmb_logg2(ndim_wmb_logg2)
      ENDIF
 
-     ! --- First, the wmb_spec3 grid (PoWR) ---
-     IF (in_powr) CALL HOTGRID(wmb_spec3,wmb_logt3,wmb_logg3,.TRUE.)
+     ! --- First, the wmb_spec2 grid (Leitherer2010: WM-Basic + Brown) ---
+     IF (in_leith) CALL HOTGRID(wmb_spec2,wmb_logt2,wmb_logg2,.TRUE.)
 
-     ! --- Second, if that didn't work, the wmb_spec2 grid (Leitherer2010) ---
-     IF (in_leith.AND.(flag.EQ.0)) CALL HOTGRID(wmb_spec2,wmb_logt2,wmb_logg2,.TRUE.)
+     ! --- Second, if that didn't work, the wmb_spec3 grid (PoWR) ---
+     IF (in_powr.AND.(flag.EQ.0)) CALL HOTGRID(wmb_spec3,wmb_logt3,wmb_logg3,.TRUE.)
 
      ! --- If that still returned no spectra, fall back to the wmb_spec grid (Brown1996) ---
      IF (flag.EQ.0) THEN
