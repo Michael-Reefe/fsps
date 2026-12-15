@@ -41,9 +41,10 @@ HUS_WIN = (23600., 24400.)         # A, window where the Husser piece is scaled 
 HUS_JOIN, HUS_HALF = 24450., 40.   # A, Husser blended in over 24410-24490
 JOIN_WIN = 60.          # A, half width of the windows used to scale BT outside the library range
 MIN_RUN = 25            # px; shorter runs of valid interpolated pixels are replaced by tilted BT
-# float32 mantissa bits kept in the output files (of 23): relative precision 2^-17 = 7.6e-6, far
-# below the library's accuracy, but the gzipped files shrink by ~30% (all < 100 MB for GitHub)
-MANTISSA_BITS = 16
+# float32 mantissa bits kept in the output files (of 23). 23 = full precision (since 2026-12 the library
+# files are distributed as release assets rather than kept in git, so the < 100 MB GitHub limit no longer
+# applies; before, 16 bits kept the gzipped files below it)
+MANTISSA_BITS = 23
 
 
 def round_mantissa(a, keep=MANTISSA_BITS):
@@ -51,13 +52,16 @@ def round_mantissa(a, keep=MANTISSA_BITS):
     files compress much better); relative change <= 2^-(keep+1)."""
     a = np.ascontiguousarray(a, dtype=np.float32)
     drop = 23 - keep
+    if drop <= 0:
+        return a
     b = a.view(np.uint32)
     b = (b + np.uint32(1 << (drop - 1))) & np.uint32((0xFFFFFFFF >> drop) << drop)
     return b.view(np.float32)
 
 
 def output_grid():
-    """BT grid below 1680 A and above 54990 A; inside: 1.0 A (NGSL 3 A FWHM), 2.0 A (NGSL 6.6 A),
+    """BT grid below 1680 A (90-900 A coarse; 900-1680 A the constant-R grid of resolution.fuv_grid(), R = 6500
+    at 2.5 px per FWHM) and above 54990 A; inside: 1.0 A (NGSL 3 A FWHM), 2.0 A (NGSL 6.6 A),
     0.9 A (MILES 2.51 A), 50 km/s 7400-54990 A (IRTF and Husser, sigma 60 km/s)."""
     wbt = np.loadtxt(os.path.join(BT_DIR, 'btsettl.lambda'))
     a = np.arange(1680., 3060., 1.0)
@@ -71,9 +75,10 @@ def output_grid():
 
 
 def output_res(w):
-    """sigma (km/s); positive inside the homogenised library range, -0 outside (FSPS convention)."""
+    """sigma (km/s); positive wherever every spectrum is homogenised (R.FUV_LO .. OUT_HI: R = 6500 below
+    1680 A, then the empirical libraries' resolution), -0 outside (FSPS convention: undefined)."""
     s = R.sigma_kms(w)
-    s[(w < LIB_LO) | (w > OUT_HI * 1.0001)] = -0.0
+    s[~np.isfinite(s) | (w > OUT_HI * 1.0001)] = -0.0
     return s
 
 
@@ -90,28 +95,13 @@ def load_bt_cube(logz):
 
 
 def smooth_bt(wbt, F):
-    """Smooth BT spectra (F: [nwave, nnode]) to the adopted library resolution on each uniformly
-    sampled piece of the BT grid below 10000 A; coarser BT sampling (>10000 A) is left as is."""
-    F = F.copy()
-    dw = np.diff(wbt)
-    # uniform pieces of the BT grid
-    brk = np.where(np.abs(np.diff(dw)) > 1e-3 * dw[1:])[0] + 1
-    starts = np.concatenate([[0], brk])
-    ends = np.concatenate([brk, [len(wbt) - 1]])
-    for s, e in zip(starts, ends):
-        if e - s < 10:
-            continue
-        lam = 0.5 * (wbt[s] + wbt[e])
-        if lam < LIB_LO - 200 or lam > 10000.:
-            continue
-        step = np.median(dw[s:e])
-        sig_kms = R.sigma_kms(np.array([np.clip(lam, LIB_LO, LIB_HI)]))[0]
-        sig_a = sig_kms / C_KMS * lam
-        native = step / np.sqrt(12.)        # bin-averaged spectrum: boxcar of one step
-        k = np.sqrt(max(sig_a ** 2 - native ** 2, 0.)) / step
-        if k > 0.3:
-            F[s:e + 1] = gaussian_filter1d(F[s:e + 1], k, axis=0, mode='nearest')
-    return F
+    """Smooth BT spectra (F: [nwave, nnode]) on the BT grid to the adopted resolution wherever it is defined
+    (R = 6500 at 900-1680 A on the shared constant-R grid, NGSL/MILES/IRTF values up to OUT_HI), with
+    resolution.smooth_to_res (native = one grid step, flux-conserving binning)."""
+    # raw SVO sampling <= 0.11 A (median 0.09-0.10) below 1680 A, flux-conservingly binned onto this grid;
+    # elsewhere far finer than the target
+    return R.smooth_to_res(wbt, F, wmax=OUT_HI * 1.0001,
+                           native_sigma=lambda w: np.where(w < R.FUV_HI, 0.10 / np.sqrt(12.), 0.))
 
 
 def _scale(a, b, w, lo, hi):
@@ -293,9 +283,10 @@ def build(write=True, verbose=True):
             # outside the library range: raw BT scaled at the joins
             spec = np.empty(len(wout))
             spec[~lo_m & ~hi_m] = bin_to(g, S, wout[~lo_m & ~hi_m])
-            kl = _scale(S, np.interp(g, wbt, flat[:, n]), g, LIB_LO, LIB_LO + 2 * JOIN_WIN)
+            kl = _scale(S, np.interp(g, wbt, Fs[:, n]), g, LIB_LO, LIB_LO + 2 * JOIN_WIN)
             kh = _scale(S, np.interp(g, wbt, flat[:, n]), g, g[-1] * 0.98, g[-1])
-            spec[lo_m] = flat[np.searchsorted(wbt, wout[lo_m]), n] * (kl if np.isfinite(kl) else 1.)
+            # below the library: BT smoothed to R = 6500 (900-1680 A; output grid = BT grid there)
+            spec[lo_m] = Fs[np.searchsorted(wbt, wout[lo_m]), n] * (kl if np.isfinite(kl) else 1.)
             spec[hi_m] = np.interp(wout[hi_m], wbt, flat[:, n]) * (kh if np.isfinite(kh) else 1.)
             spec = np.clip(spec, 0, None)
             T = 10 ** lt[it]

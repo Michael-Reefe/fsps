@@ -45,10 +45,14 @@ import argparse
 import numpy as np
 import pandas as pd
 from scipy.interpolate import LinearNDInterpolator
+from scipy.ndimage import median_filter
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from semilib import resolution as RES                      # adopted resolution of semiemp.res
+from semilib import husser_ir as HIR
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -151,9 +155,11 @@ def unit_integral(fnu, wave):
 
 def write_wmb_spec(path, wave, cube):
     """FSPS hot-library text format: wavelength, then for each logg all logt
-    (cube shape (wave, nlogt, nlogg), flattened Fortran order), '%.4e'."""
+    (cube shape (wave, nlogt, nlogg), flattened Fortran order); fluxes '%.4e', wavelengths '%.8e' (FSPS
+    interpolates with this column: '%.4e' kept only 0.1 A at 1000-9999 A, which repeated wavelengths on the
+    R=6500 FUV grid)."""
     flat = cube.reshape(cube.shape[0], cube.shape[1] * cube.shape[2], order='F')
-    np.savetxt(path, np.column_stack([wave, flat]), fmt='%.4e', delimiter=' ')
+    np.savetxt(path, np.column_stack([wave, flat]), fmt=['%.8e'] + ['%.4e'] * flat.shape[1], delimiter=' ')
 
 
 def read_wmb_spec(path, nlogt, nlogg):
@@ -352,36 +358,97 @@ def write_leitherer(wave, cubes, logt_o, logg_o):
 # ---------------------------------------------------------------------------
 # PoWR (OB and WR)
 # ---------------------------------------------------------------------------
-def powr_spectrum(sed_path, uv_path, opt_path, sed_skip=0):
-    """SED + calibrated UV/optical line spectra, joined as in the notebooks
-    (line spectra scaled to the SED median over their range, SED points inside
-    their ranges removed), optical converted air->vac. Returns wave, F_lam, info."""
+C_KMS = 299792.458
+POWR_SPIKE_CAP = 2.0      # dex above a +-3000 km/s running median: genuine line peaks reach <~2 dex (UV/opt/NIR max
+                          # 1.7-2.1, MIR p90 1.4-2.4); larger excesses are formal-integral population-inversion
+                          # artefacts on wind H lines (Pf-a 7.46 um up to 10^27 x continuum)
+POWR_WARP_SIG = 0.05      # ln-lambda Gaussian width of the line-spectrum -> SED warp (~150 A at 3000 A; 0.02 let
+                          # single coarse SED points on WR emission lines pull the warp to 0.3-1.4)
+POWR_WARP_MED = 0.05      # half-width of the running median applied to ln(SED / line spectrum) first
+
+
+def _running_baseline(x, y, hw_kms=3000.):
+    """Running median of y over +-hw_kms (x = ln lambda), computed on ~150 km/s block medians (fast)."""
+    dv = np.median(np.diff(x)) * C_KMS
+    blk = max(1, int(150. / dv))
+    nb = len(y) // blk
+    if nb < 3:
+        return np.full_like(y, np.median(y))
+    yb = np.median(y[:nb * blk].reshape(nb, blk), 1)
+    xb = x[:nb * blk].reshape(nb, blk).mean(1)
+    n = max(3, int(2 * hw_kms / (blk * dv)) | 1)
+    return np.interp(x, xb, median_filter(yb, n, mode='nearest'))
+
+
+def despike_log(w, logf, cap=POWR_SPIKE_CAP):
+    """Clip log10 flux to at most `cap` dex above the running baseline. Returns (logf, n_clipped, frac_flux_removed)."""
+    base = _running_baseline(np.log(w), logf)
+    lim = base + cap
+    bad = logf > lim
+    if not bad.any():
+        return logf, 0, 0.
+    out = np.where(bad, lim, logf)
+    tot = np.trapz(10**logf, w)
+    return out, int(bad.sum()), float(1. - np.trapz(10**out, w) / tot)
+
+
+def powr_spectrum(sed_path, uv_path, opt_path, sed_skip=0, nir_path=None, mir_path=None):
+    """SED + calibrated line spectra (UV 920-3100 A vac, visual 3099-9997 A air, and since 2026-12 NIR 1-3 um
+    and MIR 3-10 um vac, given in um). The line spectra are joined as delivered (they are mutually consistent:
+    raw steps at 3100 A / 1 um / 3 um < 0.5%), despiked (POWR_SPIKE_CAP), and warped onto the SED by a smooth
+    factor exp(s(ln lambda)), s = running median (+-POWR_WARP_MED) then Gaussian (POWR_WARP_SIG) of
+    ln(SED / line spectrum averaged over each SED cell). This keeps the line-spectrum detail and continuous
+    joins while imposing the SED's broad-band flux (the SED carries more iron-group blanketing in the UV at
+    high Z: line/SED up to 1.1-1.3 in 1100-2200 A for MW B stars, a flat ~0.97 elsewhere). The SED is used
+    as is outside the line-spectrum range. Returns wave, F_lam, info.
+    (Before 2026-12-15 each band was scaled separately by its integral ratio to the SED, which left steps of
+    up to 12% at 3100 A for MW models and ~2% at 1 and 3 um.)"""
     ls, lf = read2(sed_path, skiprows=sed_skip)
     good = lf != -100.
     w_sed, f_sed = 10**ls[good], 10**lf[good]
-    w_uv, f_uv = read2(uv_path); f_uv = 10**f_uv
-    w_op, f_op = read2(opt_path); f_op = 10**f_op
-    w_op = airtovac(w_op)                                   # line-opt is in air
-    keep = w_uv < w_op.min()                                # trim the ~1 A overlap
-    w_uv, f_uv = w_uv[keep], f_uv[keep]
-    s, s_med = {}, {}
-    for name, w, f in (('uv', w_uv, f_uv), ('opt', w_op, f_op)):
-        # scale the line spectrum to the SED by the ratio of INTEGRATED flux over
-        # the common range (flux-conserving; the notebooks used a ratio of medians,
-        # which is biased high for line-blanketed spectra because their median
-        # sits below their mean)
-        m = (w_sed > w.min()) & (w_sed < w.max())
-        lo, hi = w_sed[m].min(), w_sed[m].max()
-        ml = (w >= lo) & (w <= hi)
-        s[name] = np.trapz(f_sed[m], w_sed[m]) / np.trapz(f[ml], w[ml])
-        s_med[name] = np.nanmedian(f_sed[m]) / np.nanmedian(f)
-    f_uv, f_op = f_uv * s['uv'], f_op * s['opt']
-    out_sed = ~(((w_sed > w_uv.min()) & (w_sed < w_uv.max())) | ((w_sed > w_op.min()) & (w_sed < w_op.max())))
-    w = np.concatenate((w_sed[out_sed], w_uv, w_op))
-    f = np.concatenate((f_sed[out_sed], f_uv, f_op))
-    w, f = clean_sorted(w, f)
-    return w, f, dict(scale_uv=s['uv'], scale_opt=s['opt'], med_uv=s_med['uv'], med_opt=s_med['opt'], uv=(w_uv.min(), w_uv.max()),
-                      opt=(w_op.min(), w_op.max()), sed_max=w_sed.max())
+    pieces, rng, nclip, fclip = [], {}, {}, {}
+    for name, path in (('uv', uv_path), ('opt', opt_path), ('nir', nir_path), ('mir', mir_path)):
+        if path is None:
+            continue
+        w, lg = read2(path)
+        if name == 'opt':
+            w = airtovac(w)                                  # line-opt is in air
+        elif name in ('nir', 'mir'):
+            w = w * 1e4                                      # um -> A (vacuum)
+        if pieces:
+            k = w > pieces[-1][1].max()                      # trim the overlap with the previous band
+            w, lg = w[k], lg[k]
+        lg, nclip[name], fclip[name] = despike_log(w, lg)
+        pieces.append((name, w, 10**lg))
+        rng[name] = (w.min(), w.max())
+    wl = np.concatenate([p[1] for p in pieces])
+    fl = np.concatenate([p[2] for p in pieces])
+    wl, fl = clean_sorted(wl, fl)
+    lo, hi = wl.min(), wl.max()
+    n = (w_sed > lo) & (w_sed < hi)
+    wi, si = w_sed[n], f_sed[n]
+    e = np.r_[lo, 0.5 * (wi[1:] + wi[:-1]), hi]
+    cf = np.r_[0., np.cumsum(0.5 * (fl[1:] + fl[:-1]) * np.diff(wl))]
+    lbar = np.diff(np.interp(e, wl, cf)) / np.diff(e)
+    x = np.log(wi)
+    ok = (si > 0) & (lbar > 0)
+    x, r, de = x[ok], np.log(si[ok] / lbar[ok]), np.diff(e)[ok]
+    rm = np.array([np.median(r[np.abs(x - xx) < POWR_WARP_MED]) for xx in x])
+    rs = np.array([np.sum(np.exp(-0.5 * ((x - xx) / POWR_WARP_SIG)**2) * rm * de) /
+                   np.sum(np.exp(-0.5 * ((x - xx) / POWR_WARP_SIG)**2) * de) for xx in x])
+    warp = np.exp(np.interp(np.log(wl), x, rs))
+    out = ~((w_sed >= lo) & (w_sed <= hi))
+    w, f = clean_sorted(np.r_[w_sed[out], wl], np.r_[f_sed[out], fl * warp])
+    info = dict(sed_max=w_sed.max())
+    for name in rng:
+        m = (wl >= rng[name][0]) & (wl <= rng[name][1])
+        info[name] = rng[name]
+        info[f'scale_{name}'] = float(np.exp(np.median(np.log(warp[m]))))       # median warp over the band
+        info[f'med_{name}'] = float(np.nanmedian(np.interp(wl[m], w_sed, f_sed)) / np.nanmedian(fl[m]))
+        info[f'nclip_{name}'] = nclip[name]
+        info[f'fclip_{name}'] = fclip[name]
+    info['warp_range'] = (float(warp.min()), float(warp.max()))
+    return w, f, info
 
 
 def build_powr_ob(wave):
@@ -397,14 +464,19 @@ def build_powr_ob(wave):
             T, g = int(m.group(1)) * 1000, round(int(m.group(2)) / 10, 1)
             uv = glob.glob(os.path.join(base, 'line-uv', f'*_{mid}_line_calib.txt'))
             op = glob.glob(os.path.join(base, 'line-opt', f'*_{mid}_line_calib.txt'))
-            assert len(uv) == 1 and len(op) == 1, f'missing line spectra for {sp}'
+            nir = glob.glob(os.path.join(base, 'line-nir', f'*_{mid}_line_calib.txt'))
+            mir = glob.glob(os.path.join(base, 'line-mir', f'*_{mid}_line_calib.txt'))
+            assert len(uv) == 1 and len(op) == 1 and len(nir) == 1 and len(mir) == 1, f'missing line spectra for {sp}'
             if T not in POWR_TEFF or not np.any(np.isclose(POWR_LOGG, g)):
                 log(f'[powr_ob] {os.path.basename(sp)} outside the output grid, skipped')
                 continue
-            w, f, inf = powr_spectrum(sp, uv[0], op[0])
+            w, f, inf = powr_spectrum(sp, uv[0], op[0], nir_path=nir[0], mir_path=mir[0])
             fnu, _ = flam_to_unit_fnu(resample_flam(w, f, wave), wave)
             cube[:, np.where(POWR_TEFF == T)[0][0], np.where(np.isclose(POWR_LOGG, g))[0][0]] = fnu
             scl.append((zname, T, g, inf['scale_uv'], inf['scale_opt'], inf['med_uv'], inf['med_opt']))
+            for b in ('uv', 'opt', 'nir', 'mir'):
+                if inf.get(f'nclip_{b}', 0):
+                    log(f'[powr_ob] Z_{zname} {mid} {b}: {inf[f"nclip_{b}"]} px despiked, {100*inf[f"fclip_{b}"]:.3g}% of band flux removed')
             ex[zname] = inf
             n += 1
         cubes[zfrac] = cube
@@ -412,7 +484,7 @@ def build_powr_ob(wave):
             f'{ex[zname]["uv"][0]:.0f}-{ex[zname]["uv"][1]:.0f} A (vac), optical '
             f'{ex[zname]["opt"][0]:.0f}-{ex[zname]["opt"][1]:.0f} A (air->vac), SED to {ex[zname]["sed_max"]:.3g} A')
     s = np.array([(x[3], x[4]) for x in scl])
-    log(f'[powr_ob] line-spectrum / SED scale factors: UV median {np.median(s[:, 0]):.3f} '
+    log(f'[powr_ob] median line-spectrum -> SED warp per band: UV median {np.median(s[:, 0]):.3f} '
         f'[{s[:, 0].min():.3f}, {s[:, 0].max():.3f}], optical median {np.median(s[:, 1]):.3f} '
         f'[{s[:, 1].min():.3f}, {s[:, 1].max():.3f}] (1 = calibrated spectra already on the SED scale); '
         f'notebook median-ratio factors were UV {np.median([x[5] for x in scl]):.3f}, optical '
@@ -451,10 +523,18 @@ def build_powr_wr(wave):
                     sp = [s for s in seds if f'_{nm}_sed' in os.path.basename(s)]
                     uv = glob.glob(os.path.join(base, 'line-uv', f'*_{nm}_line_calib.txt'))
                     op = glob.glob(os.path.join(base, 'line-opt', f'*_{nm}_line_calib.txt'))
+                    nir = glob.glob(os.path.join(base, 'line-nir', f'*_{nm}_line_calib.txt'))
+                    mir = glob.glob(os.path.join(base, 'line-mir', f'*_{nm}_line_calib.txt'))
                     if not (len(sp) == 1 and len(uv) == 1 and len(op) == 1):
                         log(f'[powr_wr] {comp} Z_{zname} model {nm}: files missing, skipped')
                         continue
-                    w, f, _ = powr_spectrum(sp[0], uv[0], op[0], sed_skip=5)
+                    # NIR/MIR line spectra exist only for the MW WNE/WC grids (2026 versions)
+                    w, f, inf = powr_spectrum(sp[0], uv[0], op[0], sed_skip=5,
+                                            nir_path=nir[0] if len(nir) == 1 else None,
+                                            mir_path=mir[0] if len(mir) == 1 else None)
+                    for b in ('uv', 'opt', 'nir', 'mir'):
+                        if inf.get(f'nclip_{b}', 0):
+                            log(f'[powr_wr] {comp} Z_{zname} {nm} {b}: {inf[f"nclip_{b}"]} px despiked, {100*inf[f"fclip_{b}"]:.3g}% of band flux removed')
                     flams.append(resample_flam(w, f, wave))
                 if flams:
                     lib[kz, it], _ = flam_to_unit_fnu(np.nanmean(flams, axis=0), wave)
@@ -470,7 +550,7 @@ def write_powr_wr(wave, out):
         d = os.path.join(HOT, f'PoWR_{comp}')
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, f'PoWR_{comp}_Zall.spec'), 'w') as f:
-            f.write(' '.join(f'{w:.4e}' for w in wave) + '\n')
+            f.write(' '.join(f'{w:.8e}' for w in wave) + '\n')         # full precision (FSPS interpolates on it)
             for kz, (zname, zfrac) in enumerate(WR_Z):           # ascending Z, as FSPS expects
                 for it, lt in enumerate(WR_LOGT):
                     f.write(f' {lt:.2f} {zfrac*ZSUN:.4f}\n')
@@ -635,6 +715,57 @@ def v_vs_wmbasic(pdf, name, wave, get_spec):
 
 
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# resolution: every hot-star spectrum follows semiemp.res (resolution.ADOPTED; R = 6500 at 900-1680 A, the
+# empirical libraries' resolution from 1680 A to 5.5 um, undefined elsewhere)
+# ---------------------------------------------------------------------------
+def _native_steps(w_in):
+    """callable lambda -> sigma (A) of a boxcar of the input's local sampling step."""
+    w_in = np.unique(np.asarray(w_in, float))
+    st = np.diff(w_in)
+    return lambda w: np.interp(w, w_in[1:], st) / np.sqrt(12.)
+
+
+def brown_native():
+    f = sorted(glob.glob(os.path.join(BROWN_DIR, 'z+000', '*.spec')))[0]
+    return _native_steps(read2(f)[0])
+
+
+def leitherer_native():
+    wm = np.loadtxt(os.path.join(LEITH_DIR, 'ifa_wave.txt')).ravel()
+    fb, fw = brown_native(), _native_steps(wm)
+    return lambda w: np.where((w >= wm.min()) & (w <= wm.max()), np.maximum(fw(w), fb(w)), fb(w))
+
+
+def smooth_unit(wave, cube, native=None, tag=''):
+    """Smooth spectra (wave axis first) to the adopted resolution and restore each spectrum's integral
+    (int F_nu dnu, computed as int F_nu c/lam^2 dlam). Logs where an input is broader than the target."""
+    c = np.asarray(cube, float)
+    flat = c.reshape(len(wave), -1)
+    I0 = np.trapz(flat * (C_ANG / wave**2)[:, None], wave, axis=0)
+    sm = RES.smooth_to_res(wave, flat, wmax=HIR.IR_HI * 1.0001, native_sigma=native)   # .res defined to 5.5 um
+    I1 = np.trapz(sm * (C_ANG / wave**2)[:, None], wave, axis=0)
+    ok = (I0 > 0) & (I1 > 0)
+    sm[:, ok] *= (I0[ok] / I1[ok])[None, :]
+    if native is not None:
+        bad = []
+        for lo, hi, kind, v in RES.ADOPTED:
+            m = (wave >= lo) & (wave < min(hi, HIR.IR_HI))
+            if not m.any():
+                continue
+            lam = wave[m]
+            sig_t = RES.sigma_kms(lam) / 299792.458 * lam
+            frac = np.mean(native(lam) > sig_t)
+            if frac > 0:
+                bad.append(f'{lo:.0f}-{hi:.0f} A: {100 * frac:.0f}% of pixels')
+        if bad:
+            log(f'[{tag}] input natively broader than the adopted resolution (not sharpened): ' + '; '.join(bad))
+    log(f'[{tag}] smoothed to the adopted resolution (semiemp.res); integral restored (max change '
+        f'{np.nanmax(np.abs(I1[ok] / I0[ok] - 1)) if ok.any() else 0:.2e})')
+    return sm.reshape(c.shape)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('which', nargs='?', default='all', choices=['all', 'brown', 'leitherer', 'powr_ob', 'powr_wr'])
@@ -648,6 +779,8 @@ def main():
     if 'brown' in todo or 'leitherer' in todo:
         brown = build_brown(wave)
     if 'brown' in todo:
+        brown_raw = brown
+        brown = {z: smooth_unit(wave, c, brown_native(), f'brown z{z:+.1f}') for z, c in brown_raw.items()}
         write_brown(wave, brown)
         with PdfPages(os.path.join(VAL, 'brown_validation.pdf')) as pdf:
             i5 = np.argmin(np.abs(wave - 5000.))
@@ -666,7 +799,8 @@ def main():
             v_vs_wmbasic(pdf, 'Brown/TLUSTY', wave,
                          lambda lt, lg: brown[0.][:, np.argmin(np.abs(np.log10(BROWN_TEFF) - lt)), np.argmin(np.abs(BROWN_LOGG - lg))])
     if 'leitherer' in todo:
-        cubes, logt_o, logg_o, good, info = build_leitherer(wave, brown)
+        cubes, logt_o, logg_o, good, info = build_leitherer(wave, brown_raw if 'brown' in todo else brown)
+        cubes = {z: smooth_unit(wave, c, leitherer_native(), f'leitherer z{z:+.1f}') for z, c in cubes.items()}
         write_leitherer(wave, cubes, logt_o, logg_o)
         with PdfPages(os.path.join(VAL, 'leitherer_validation.pdf')) as pdf:
             LT, LG = np.meshgrid(logt_o, logg_o, indexing='ij')
@@ -696,6 +830,7 @@ def main():
                          lambda lt, lg: cubes[0.0][:, np.argmin(np.abs(logt_o - lt)), np.argmin(np.abs(logg_o - lg))])
     if 'powr_ob' in todo:
         cubes, scl = build_powr_ob(wave)
+        cubes = {z: smooth_unit(wave, c, None, f'powr_ob Z/Zsun={z:.3f}') for z, c in cubes.items()}
         write_powr_ob(wave, cubes)
         with PdfPages(os.path.join(VAL, 'powr_ob_validation.pdf')) as pdf:
             i5 = np.argmin(np.abs(wave - 5000.))
@@ -709,7 +844,7 @@ def main():
             v_lines(pdf, 'PoWR OB', wave, [(s[0], s[1]) for s in specs])
             s = np.array([(x[3], x[4]) for x in scl])
             fig, ax = plt.subplots(figsize=(8, 4)); ax.hist(s[:, 0], 40, alpha=0.6, label='UV'); ax.hist(s[:, 1], 40, alpha=0.6, label='optical')
-            ax.set_xlabel('line-spectrum -> SED scale factor'); ax.legend(); ax.set_title('PoWR OB: scale factors at the SED joins')
+            ax.set_xlabel('median line-spectrum -> SED warp'); ax.legend(); ax.set_title('PoWR OB: median warp per band')
             fig.tight_layout(); pdf.savefig(fig); plt.close(fig)
             fig, axs = plt.subplots(1, 3, figsize=(17, 4.5))
             for lab, f, _ in specs[:: max(1, len(specs) // 8)]:
@@ -727,6 +862,10 @@ def main():
                          lambda lt, lg: cubes[1.][:, np.argmin(np.abs(np.log10(POWR_TEFF) - lt)), np.argmin(np.abs(POWR_LOGG - lg))])
     if 'powr_wr' in todo:
         out = build_powr_wr(wave)
+        for comp in list(out):
+            lib, nmod = out[comp]                              # lib: (nz, nlogt, nwave)
+            sm = smooth_unit(wave, np.moveaxis(lib, -1, 0), None, f'powr_wr {comp}')
+            out[comp] = (np.moveaxis(sm, 0, -1), nmod)
         write_powr_wr(wave, out)
         with PdfPages(os.path.join(VAL, 'powr_wr_validation.pdf')) as pdf:
             for comp, (lib, nmod) in out.items():

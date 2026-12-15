@@ -569,23 +569,7 @@ SUBROUTINE SPS_SETUP(zin)
   CLOSE(94)
 
   IF (hot_spec_type.EQ.'brown') THEN 
-   OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/Leitherer2010/Leitherer2010.teff',&
-         STATUS='OLD',iostat=stat1,ACTION='READ')
-   OPEN(94,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/Leitherer2010/Leitherer2010.logg',&
-         STATUS='OLD',iostat=stat2,ACTION='READ')
-   IF (stat1.NE.0.OR.stat2.NE.0) THEN
-     WRITE(*,*) 'SPS_SETUP ERROR: /Hot_spectra/*.teff or *.logg file cannot be opened'
-     STOP
-   ENDIF
-   DO i=1,ndim_wmb_logt2
-      READ(93,*) wmb_logt2(i)
-   ENDDO
-   DO i=1,ndim_wmb_logg2
-      READ(94,*) wmb_logg2(i)
-   ENDDO  
-   CLOSE(93)
-   CLOSE(94)
-
+   !(Leitherer2010 is no longer read here: not part of the hot-star chain since 2026-12-15)
    OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/PoWR/PoWR.teff',&
          STATUS='OLD',iostat=stat1,ACTION='READ')
    OPEN(94,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/PoWR/PoWR.logg',&
@@ -633,13 +617,13 @@ SUBROUTINE SPS_SETUP(zin)
       OPEN(95,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/TLUSTY_OB/TLUSTYOBz'//&
             zstype//'.spec',STATUS='OLD',iostat=stat,ACTION='READ')
      ELSE IF (hot_spec_type.EQ.'powr') THEN
-      OPEN(95,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/PoWR/PoWR_z'//&
+      OPEN(95,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/PoWR/'//hot_sub//'PoWR_z'//&
             zstype//'.spec',STATUS='OLD',iostat=stat,ACTION='READ')
      ELSE IF (hot_spec_type.EQ.'brown') THEN
-      OPEN(95,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/Brown1996/Brown1996z'//&
+      OPEN(95,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/Brown1996/'//hot_sub//'Brown1996z'//&
             zstype//'.spec',STATUS='OLD',iostat=stat,ACTION='READ')
      ELSE IF (hot_spec_type.EQ.'leitherer') THEN
-      OPEN(95,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/Leitherer2010/Leitherer2010z'//&
+      OPEN(95,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/Leitherer2010/'//hot_sub//'Leitherer2010z'//&
             zstype//'.spec',STATUS='OLD',iostat=stat,ACTION='READ')
      ENDIF
      IF (stat.NE.0) THEN
@@ -696,67 +680,9 @@ SUBROUTINE SPS_SETUP(zin)
   ENDDO
 
   IF (hot_spec_type.EQ.'brown') THEN
-   OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/Leitherer2010/Leitherer2010_zlegend.dat',&
-         STATUS='OLD',iostat=stat,ACTION='READ')
-
-   DO z=1,nzwmb2
-
-      READ(93,*) zwmb2(z)
-      WRITE(zstype,'(F6.4)') zwmb2(z)
-      OPEN(95,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/Leitherer2010/Leitherer2010z'//&
-            zstype//'.spec',STATUS='OLD',iostat=stat,ACTION='READ')
-      IF (stat.NE.0) THEN
-         WRITE(*,*) 'SPS_SETUP ERROR: /Hot_spectra/*.spec cannot be opened'
-         STOP
-      ENDIF
-      DO i=1,nspec_wmb2
-         READ(95,*) wmb_lam2(i), (wmb_specinit2(i,:,j), j=1,ndim_wmb_logg2)
-      ENDDO
-      CLOSE(95)
-
-      !interpolate to the main spectral grid
-      !NB: should be smoothing the models first to the resolution of the
-      !input spectral grid
-      DO i=1,ndim_wmb_logt2
-         DO j=1,ndim_wmb_logg2
-            wmbsi2(:,z,i,j) = MAX(TOSPEC(wmb_lam2,wmb_specinit2(:,i,j)),tiny_number)
-         ENDDO
-      ENDDO
-
-   ENDDO
-
-   CLOSE(93)
-
+   !Leitherer2010: not part of the hot-star chain (removed 2026-12-15); zero-size placeholder
    ALLOCATE(wmb_spec2(nspec,nz,ndim_wmb_logt2,ndim_wmb_logg2))
    wmb_spec2 = 0.0
-
-   !Now interpolate the input spectral library to the isochrone grid
-   !notice that we're interpolating at fixed Z/Zsol even in cases
-   !where the isochrones and spectra might have different Zsol. This might
-   !in fact be the best thing to do.  Either way, its not ideal.
-   DO z=1,nz
-
-      i1 = MIN(MAX(locate(LOG10(zwmb2/zsol_spec),&
-            LOG10(zlegend(z)/zsol)),1),nzwmb2-1)
-      dz = (LOG10(zlegend(z)/zsol)-LOG10(zwmb2(i1)/zsol_spec)) / &
-            (LOG10(zwmb2(i1+1)/zsol_spec)-LOG10(zwmb2(i1)/zsol_spec))
-      dz = MIN(MAX(dz,0.0),1.0) !no extrapolation!
-
-      wmb_spec2(:,z,:,:) = (1-dz)*LOG10(wmbsi2(:,i1,:,:)+tiny_number) + &
-            dz*LOG10(wmbsi2(:,i1+1,:,:)+tiny_number)
-      wmb_spec2(:,z,:,:) = 10**wmb_spec2(:,z,:,:)
-
-      !a node present at only one of the two bracketing metallicities (where both carry weight)
-      !is missing here: the log-interpolation with the empty node would otherwise give a spectrum
-      !with its flux suppressed by orders of magnitude that still passes the 'present' test
-      DO hj=1,ndim_wmb_logt2
-         DO hk=1,ndim_wmb_logg2
-            IF ((dz.LT.1.0.AND.MAXVAL(wmbsi2(:,i1,hj,hk)).LE.tiny30).OR.&
-                 (dz.GT.0.0.AND.MAXVAL(wmbsi2(:,i1+1,hj,hk)).LE.tiny30)) wmb_spec2(:,z,hj,hk) = 0.0
-         ENDDO
-      ENDDO
-
-   ENDDO
 
    OPEN(93,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/PoWR/PoWR_zlegend.dat',&
          STATUS='OLD',iostat=stat,ACTION='READ')
@@ -765,7 +691,7 @@ SUBROUTINE SPS_SETUP(zin)
 
       READ(93,*) zwmb3(z)
       WRITE(zstype,'(F6.4)') zwmb3(z)
-      OPEN(95,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/PoWR/PoWR_z'//&
+      OPEN(95,FILE=TRIM(SPS_HOME)//'/SPECTRA/Hot_spectra/PoWR/'//hot_sub//'PoWR_z'//&
             zstype//'.spec',STATUS='OLD',iostat=stat,ACTION='READ')
       IF (stat.NE.0) THEN
          WRITE(*,*) 'SPS_SETUP ERROR: /Hot_spectra/*.spec cannot be opened'

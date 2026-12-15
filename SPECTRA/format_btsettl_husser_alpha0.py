@@ -57,6 +57,7 @@ import glob
 import json
 import time
 import tarfile
+import gzip
 import argparse
 import numpy as np
 import pandas as pd
@@ -107,14 +108,23 @@ BT_RX = re.compile(r'lte([0-9.]+)([-+]\d\.\d)([-+]\d\.\d)a?([-+]\d\.\d)?\.(BT-[A
 # Wavelength grid, air->vac, rebinning
 # ---------------------------------------------------------------------------
 def make_wavelength_grid():
-    """Grid of format_btsettl.ipynb (0.9 A optical), with the w_5/w_6 overlap fixed."""
+    """Grid of format_btsettl.ipynb (0.9 A optical), with the w_5/w_6 overlap fixed and, since 2026-12, the
+    far UV 900-1680 A on the constant-R grid of semilib.resolution.fuv_grid() (R = 6500 at 2.5 px per FWHM,
+    0.055-0.103 A steps; the raw SVO spectra are sampled at <= 0.11 A there), shared with the semi-empirical
+    library and the hot-star grids."""
+    sys.path.insert(0, HERE)
+    from semilib.resolution import fuv_grid, FUV_LO, FUV_HI
+    from semilib import husser_ir as H
     w_1 = 90. * 1.05**np.arange(0, int(np.log(800 / 90) / np.log(1.05)))
-    w_2 = np.arange(800., 1800., 0.2)
+    w_2 = np.concatenate([np.arange(800., FUV_LO, 0.2), fuv_grid(), np.arange(FUV_HI, 1800., 0.2)])
     w_3 = np.arange(1800., 3500., 0.5)
-    w_4 = np.arange(3500., 7430., 0.9)
-    w_5 = np.arange(7430., 10000., 2.0)
-    w_6 = 9000. * 1.05**np.arange(0, int(np.log(9.99e6 / 9000) / np.log(1.05)))
-    w_6 = w_6[w_6 > w_5[-1]]          # FIX: original grid went 9998 -> 9000 A here
+    w_4 = np.arange(3500., 7400., 0.9)
+    # 7400 A - 5.5 um: the 50 km/s log grid of the semi-empirical library (sigma 60 km/s there; the raw SVO
+    # spectra are sampled at 2-4 km/s). Before 2026-12: 2 A to 1 um, then 5% steps (no NIR lines at all)
+    n = int(np.log(H.IR_HI / 7400.) / np.log1p(H.DV_OUT / 299792.458)) + 1
+    w_5 = 7400. * np.exp(np.arange(n) * np.log1p(H.DV_OUT / 299792.458))
+    w_5 = w_5[w_5 <= H.IR_HI]
+    w_6 = w_5[-1] * 1.05**np.arange(1, int(np.log(9.99e6 / w_5[-1]) / np.log(1.05)))
     w = np.concatenate((w_1, w_2, w_3, w_4, w_5, w_6))
     assert np.all(np.diff(w) > 0), 'wavelength grid not strictly increasing'
     return w
@@ -582,10 +592,16 @@ def stage_build(cache, wave, use_husser, all_template_pages=True, bolnorm=True):
     for logz in LOGZ_OUT:
         z = 10**logz * ZSUN_BT
         fn = os.path.join(out_dir, f'btsettl_z{z:.4f}.spectra.bin')
-        cubes_corr[logz].astype(np.float32).T.tofile(fn)
+        # full float32 precision (the library files are distributed as release assets, not in git);
+        # deterministic gzip so that a rebuild with identical inputs gives identical files
+        out32 = cubes_corr[logz].astype(np.float32).T
+        out32.tofile(fn)
         back = np.fromfile(fn, dtype=np.float32).reshape(cubes_corr[logz].shape, order='F')
-        same = np.array_equal(back, cubes_corr[logz].astype(np.float32))
-        log(f'wrote {os.path.basename(fn)}; read-back (Fortran order) identical: {same}')
+        same = np.array_equal(back, out32.T)
+        with open(fn, 'rb') as fi, gzip.GzipFile(fn + '.gz', 'wb', compresslevel=6, mtime=0) as fo:
+            fo.write(fi.read())
+        os.remove(fn)
+        log(f'wrote {os.path.basename(fn)}.gz (deterministic gzip); read-back identical: {same}')
     np.savetxt(os.path.join(out_dir, 'btsettl.lambda'), wave, fmt='%12.4f')
     np.savetxt(os.path.join(out_dir, 'zlegend.dat'), 10**np.array(LOGZ_OUT) * ZSUN_BT, fmt='%6.4f')
     np.savetxt(os.path.join(out_dir, 'btsettl.res'), np.full(len(wave), -0.0), fmt='%.1f')

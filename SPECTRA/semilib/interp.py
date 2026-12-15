@@ -254,10 +254,11 @@ def _wq(x, w, q):
     return np.interp(q * c[-1], c, x[o])
 
 
-def _bracketed(good, wk, offs, h):
+def _bracketed(good, wk, offs, h, pad=None):
     """per pixel: do the stars with valid data there still bracket the node (same rule as the node
     coverage test: weighted RANGE_Q..1-RANGE_Q range widened by RANGE_PAD bandwidths) in every
-    parameter? Evaluated once per distinct pattern of valid stars."""
+    parameter? Evaluated once per distinct pattern of valid stars. pad: per-parameter RANGE_PAD."""
+    pad = (RANGE_PAD,) * len(h) if pad is None else pad
     packed = np.ascontiguousarray(np.packbits(good, axis=0).T)          # one byte string per pixel
     key = packed.view(np.dtype((np.void, packed.shape[1]))).ravel()
     _, first, inv = np.unique(key, return_index=True, return_inverse=True)
@@ -266,23 +267,27 @@ def _bracketed(good, wk, offs, h):
         wj = wk * good[:, c]
         if wj.sum() <= 0:
             continue
-        res[j] = all(_wq(d[wj > 0], wj[wj > 0], RANGE_Q) - RANGE_PAD * hh <= 0
-                     <= _wq(d[wj > 0], wj[wj > 0], 1 - RANGE_Q) + RANGE_PAD * hh for d, hh in zip(offs, h))
+        res[j] = all(_wq(d[wj > 0], wj[wj > 0], RANGE_Q) - pp * hh <= 0
+                     <= _wq(d[wj > 0], wj[wj > 0], 1 - RANGE_Q) + pp * hh for d, hh, pp in zip(offs, h, pad))
     return res[inv.ravel()]
 
 
-def node_fit(par, lnf, node, qual=None, h0=H0, return_diag=False, robust_iter=ROBUST_ITER):
+def node_fit(par, lnf, node, qual=None, h0=H0, return_diag=False, robust_iter=ROBUST_ITER, pad=None, hmax=None):
     """par: (N, 3) array (theta, logg, feh); lnf: (N, npix) log-normalised fluxes (NaN allowed);
     node: (theta0, logg0, z0). Returns (spectrum ln f or None, diag dict).
 
     Coverage: N_eff >= NEFF_MIN and, in each of theta, logg, [Fe/H], the node lies inside the weighted
     RANGE_Q..1-RANGE_Q range of the contributing stars widened by RANGE_PAD x bandwidth (limited
     extrapolation, e.g. ~0.12 dex in logg at the main-sequence edge). Robust: stars are re-weighted
-    with bisquare weights on their residual rms (LOWESS-style), robust_iter times."""
+    with bisquare weights on their residual rms (LOWESS-style), robust_iter times.
+    pad: optional per-parameter (theta, logg, z) coverage padding in bandwidths (default RANGE_PAD for all).
+    hmax: optional cap on the bandwidth growth factor (default HMAX_FACTOR)."""
+    pad = (RANGE_PAD,) * 3 if pad is None else tuple(pad)
+    hmax = HMAX_FACTOR if hmax is None else hmax
     th, gg, zz = par[:, 0] - node[0], par[:, 1] - node[1], par[:, 2] - node[2]
     q = np.ones(len(par)) if qual is None else qual
     fac = 1.0
-    while fac <= HMAX_FACTOR + 1e-9:
+    while fac <= hmax + 1e-9:
         h = (h0['t'] * fac, h0['g'] * fac, h0['z'] * fac)
         w = np.exp(-0.5 * ((th / h[0]) ** 2 + (gg / h[1]) ** 2 + (zz / h[2]) ** 2)) / q
         if w.max() > 0:
@@ -290,8 +295,8 @@ def node_fit(par, lnf, node, qual=None, h0=H0, return_diag=False, robust_iter=RO
         sw = w.sum()
         if sw > 0:
             neff = sw ** 2 / np.sum(w ** 2)
-            inside = all(_wq(d, w, RANGE_Q) - RANGE_PAD * hh <= 0 <= _wq(d, w, 1 - RANGE_Q) + RANGE_PAD * hh
-                         for d, hh in zip((th, gg, zz), h))
+            inside = all(_wq(d, w, RANGE_Q) - pp * hh <= 0 <= _wq(d, w, 1 - RANGE_Q) + pp * hh
+                         for d, hh, pp in zip((th, gg, zz), h, pad))
             if neff >= NEFF_MIN and inside:
                 break
         fac *= 1.4
@@ -322,7 +327,7 @@ def node_fit(par, lnf, node, qual=None, h0=H0, return_diag=False, robust_iter=RO
             cov = ((ngood >= 6) & (s0 / w0.sum() >= WFRAC_MIN) &
                    (s0 ** 2 / np.maximum((M0 ** 2).sum(axis=0), 1e-300) >= NEFF_MIN))
             if not good.all():          # all valid: identical to the node coverage test, already passed
-                cov &= _bracketed(good, w0, (th[k], gg[k], zz[k]), h)
+                cov &= _bracketed(good, w0, (th[k], gg[k], zz[k]), h, pad)
         ok = cov & (sM > 0)
         coef = np.full((lnf.shape[1], 4), np.nan)
         if ok.any():

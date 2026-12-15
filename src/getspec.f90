@@ -162,7 +162,7 @@ SUBROUTINE GETSPEC_REC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,rec)
   TYPE(SPECREC), INTENT(out) :: rec
   REAL(SP) :: t,u,r2,test1,test2,test3,test4,loggi,rwr,twr,logt_cut,logg_cut
   INTEGER  :: klo,jlo,mlo,flag,iafe
-  LOGICAL  :: brown_alt, in_powr, in_leith
+  LOGICAL  :: brown_alt, in_powr
   INTEGER  :: bjlo, bklo
   REAL(SP) :: bt1, bt2, bt3, bt4
 
@@ -343,8 +343,9 @@ SUBROUTINE GETSPEC_REC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,rec)
   !use WMBasic grid from JJ Eldridge for T>25,000K MS stars
   !--> with hot_spec_type 'brown', stars at T >= logt_cut and logg >= logg_cut take hot-star spectra:
   !    MS stars (0), blue stragglers (7), other hot post-MS stars (2-4: blue supergiants, extreme HB)
-  !    try PoWR first (non-LTE, winds), then Leitherer2010 (WM-Basic + Brown; fills holes in the
-  !    PoWR grid at 35-57 kK), then Brown/TLUSTY; modified-HB stars (8) and post-AGB stars (6) use
+  !    try PoWR first (non-LTE, winds), then Brown/TLUSTY, each only where all four corners exist
+  !    (Leitherer2010 removed from the chain 2026-12-15); modified-HB stars (8)
+  !    and post-AGB stars (6) use
   !    Brown/TLUSTY (post-AGB above 50 kK at any logg, as before; down to logt_cut since 2026-12,
   !    where the main library had been used)
   ELSE IF ((phase.EQ.0.0.AND.logt.GE.logt_cut.AND.loggi.GE.logg_cut)&
@@ -357,14 +358,11 @@ SUBROUTINE GETSPEC_REC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,rec)
 
      brown_alt = (hot_spec_type.EQ.'brown').AND.((phase.EQ.0.0).OR.(phase.EQ.7.0)&
           .OR.(phase.EQ.2.0).OR.(phase.EQ.3.0).OR.(phase.EQ.4.0))
-     !(logT, logg) inside the PoWR / Leitherer grids (the grids exist only for 'brown')
+     !(logT, logg) inside the PoWR grid (it exists only for 'brown')
      in_powr = .FALSE.
-     in_leith = .FALSE.
      IF (brown_alt) THEN
         in_powr  = logt.GE.wmb_logt3(1).AND.logt.LE.wmb_logt3(ndim_wmb_logt3)&
              .AND.loggi.GE.wmb_logg3(1).AND.loggi.LE.wmb_logg3(ndim_wmb_logg3)
-        in_leith = logt.GE.wmb_logt2(1).AND.logt.LE.wmb_logt2(ndim_wmb_logt2)&
-             .AND.loggi.GE.wmb_logg2(1).AND.loggi.LE.wmb_logg2(ndim_wmb_logg2)
      ENDIF
 
      ! --- First, try to grab a spectrum from the wmb_spec3 grid (PoWR), within its (logT, logg) range ---
@@ -381,22 +379,6 @@ SUBROUTINE GETSPEC_REC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,rec)
         test3 = wmb_spec3(whlam5000,pset%zmet,jlo,klo+1)
         test4 = wmb_spec3(whlam5000,pset%zmet,jlo+1,klo+1)
         CALL HOT4ALL(10)
-     END IF
-
-     ! --- Second, if that didn't work, try the wmb_spec2 grid (Leitherer2010), within its range ---
-     IF (in_leith.AND.(flag.EQ.0)) THEN
-        flag = flag+1
-        jlo = MIN(MAX(locate(wmb_logt2,logt),1),ndim_wmb_logt2-1)
-        klo = MIN(MAX(locate(wmb_logg2,loggi),1),ndim_wmb_logg2-1)
-        t   = (logt-wmb_logt2(jlo)) / (wmb_logt2(jlo+1)-wmb_logt2(jlo))
-        t   = MIN(MAX(t,0.0),1.0) !no extrapolation (this means >50K -> 50K)
-        u   = (loggi-wmb_logg2(klo)) / (wmb_logg2(klo+1)-wmb_logg2(klo))
-        u   = MIN(MAX(u,0.0),1.0) !no extrapolation in logg
-        test1 = wmb_spec2(whlam5000,pset%zmet,jlo,klo)
-        test2 = wmb_spec2(whlam5000,pset%zmet,jlo+1,klo)
-        test3 = wmb_spec2(whlam5000,pset%zmet,jlo,klo+1)
-        test4 = wmb_spec2(whlam5000,pset%zmet,jlo+1,klo+1)
-        CALL HOT4ALL(9)
      END IF
 
      ! --- If that still returned no spectra, fall back to the wmb_spec grid (Brown1996) ---
@@ -441,7 +423,7 @@ SUBROUTINE GETSPEC_REC(pset,mact,logt,lbol,logg,phase,ffco,lmdot,wght,rec)
            rec%coef = lbol
         ENDIF
      ELSE
-        !PoWR or Leitherer2010 (normalized to unity)
+        !PoWR (normalized to unity)
         rec%coef = lbol
      ENDIF
 
@@ -573,7 +555,7 @@ CONTAINS
   END SUBROUTINE HOT4
 
   SUBROUTINE HOT4ALL(lib)
-    !a hot-star grid that is followed by another one in the chain (PoWR, Leitherer2010): used
+    !a hot-star grid that is followed by another one in the chain (PoWR, Brown): used
     !only if all four corners exist; otherwise flag=0 so that the next grid is tried (instead of
     !the single-spectrum fallback, which the last grid in the chain, Brown, keeps)
     INTEGER, INTENT(in) :: lib

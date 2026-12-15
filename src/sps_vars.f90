@@ -81,6 +81,20 @@ MODULE SPS_VARS
 #define MIST_STOCK 1
 #endif
 
+!------choose theoretical or ULLYSES-augmented hot-star grids------!
+! HOT_ULLYSES=1: PoWR and Brown1996 spectra are read from
+!   SPECTRA/Hot_spectra/<lib>/ULLYSES/ (empirical ULLYSES UV line spectra of LMC/SMC
+!   O/B stars at the nodes they cover, on the grids' own continua; see
+!   SPECTRA/semilib/ullyses.py); HOT_ULLYSES=0: the purely theoretical grids
+#ifndef HOT_ULLYSES
+#define HOT_ULLYSES 1
+#endif
+
+!------Leitherer2010 is not part of the hot-star chain (removed 2026-12-15)------!
+! With hot_spec_type 'brown' the chain is PoWR -> Brown/TLUSTY -> main library -> nearest Brown.
+! Leitherer2010 (WM-Basic, natively ~0.8 A in the FUV, broader than the R=6500 of semiemp.res below
+! 1680 A) is no longer read; it remains available only as a stand-alone hot grid (LEITH=1).
+
 #ifndef PADOVA
 #define PADOVA 0
 #endif
@@ -297,6 +311,12 @@ MODULE SPS_VARS
   INTEGER, PARAMETER :: mist_stock = 0
   CHARACTER(4), PARAMETER :: mist_dir = 'MIST'
 #endif
+  !hot-star grid sub-directory (see HOT_ULLYSES above); used by sps_setup
+#if (HOT_ULLYSES)
+  CHARACTER(LEN=*), PARAMETER :: hot_sub = 'ULLYSES/'
+#else
+  CHARACTER(LEN=*), PARAMETER :: hot_sub = ''
+#endif
 
 #if (BASTI)
   REAL(SP), PARAMETER :: zsol = 0.020
@@ -440,7 +460,7 @@ MODULE SPS_VARS
   !from SPECTRA/SEMIEMP/ (written by SPECTRA/format_semiempirical.py)
   INTEGER, PARAMETER :: ndim_logt=158, ndim_logg=14
   INTEGER, PARAMETER :: nzinit=7
-  INTEGER, PARAMETER :: nspec_lib=22485
+  INTEGER, PARAMETER :: nspec_lib=28728
   INTEGER, PARAMETER :: nafeinit=1
   CHARACTER(4), DIMENSION(nafeinit), PARAMETER :: afe_str='+0.0'
 #if (AFE_FLAG && MIST && !MIST_STOCK)
@@ -467,7 +487,7 @@ MODULE SPS_VARS
   !(written by SPECTRA/format_btsettl_husser_alpha0.py)
   INTEGER, PARAMETER :: ndim_logt=158, ndim_logg=14
   INTEGER, PARAMETER :: nzinit=7
-  INTEGER, PARAMETER :: nspec_lib=14236
+  INTEGER, PARAMETER :: nspec_lib=31153
   !BT-Settl (and all of the hot-star libraries) are [a/Fe]=0 only;
   !alpha variations are handled with response functions when fitting.
   INTEGER, PARAMETER :: nafeinit=1
@@ -522,9 +542,9 @@ MODULE SPS_VARS
 #endif
   !number of WR spectra
 #if (POWR)
-  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=22485, nzwr=4
+  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=28728, nzwr=4
 #elif (BROWN)
-  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=22485, nzwr=4
+  INTEGER, PARAMETER :: ndim_wr=14, nlamwr=28728, nzwr=4
 #else
   INTEGER, PARAMETER :: ndim_wr=12, nlamwr=1963, nzwr=5
 #endif
@@ -540,25 +560,26 @@ MODULE SPS_VARS
   CHARACTER(8), PARAMETER :: hot_spec_type = 'tlustyob'
 #elif (POWR)
   INTEGER, PARAMETER :: ndim_wmb_logt=47,ndim_wmb_logg=13
-  INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=22485
+  INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=28728
   CHARACTER(4), PARAMETER :: hot_spec_type = 'powr'
 #elif (BROWN)
   INTEGER, PARAMETER :: ndim_wmb_logt=47,ndim_wmb_logg=27
   !Brown/TLUSTY at [M/H] = -2, -1, 0, +0.5 (the +0.5 grid added 2026-12); hot-star and WR
-  !spectra are on the 22485-point semi-empirical grid (SPECTRA/format_hotstars.py)
-  INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=22485
+  !spectra are on the 28728-point semi-empirical grid (SPECTRA/format_hotstars.py; constant-R FUV since 2026-12)
+  INTEGER, PARAMETER :: nzwmb=4, nspec_wmb=28728
   CHARACTER(5), PARAMETER :: hot_spec_type = 'brown'
 #elif (LEITH)
   INTEGER, PARAMETER :: ndim_wmb_logt=20,ndim_wmb_logg=8
-  INTEGER, PARAMETER :: nzwmb=5, nspec_wmb=22485
+  INTEGER, PARAMETER :: nzwmb=5, nspec_wmb=28728
   CHARACTER(9), PARAMETER :: hot_spec_type = 'leitherer'
 #endif 
 
 #if (BROWN)
-  INTEGER, PARAMETER :: ndim_wmb_logt2=20,ndim_wmb_logg2=8
-  INTEGER, PARAMETER :: nzwmb2=5, nspec_wmb2=22485
+  !the second hot grid (Leitherer2010) is no longer part of the chain: zero size
+  INTEGER, PARAMETER :: ndim_wmb_logt2=0,ndim_wmb_logg2=0
+  INTEGER, PARAMETER :: nzwmb2=0, nspec_wmb2=0
   INTEGER, PARAMETER :: ndim_wmb_logt3=47,ndim_wmb_logg3=13
-  INTEGER, PARAMETER :: nzwmb3=4, nspec_wmb3=22485
+  INTEGER, PARAMETER :: nzwmb3=4, nspec_wmb3=28728
 #else
   INTEGER, PARAMETER :: ndim_wmb_logt2=0,ndim_wmb_logg2=0
   INTEGER, PARAMETER :: nzwmb2=0, nspec_wmb2=0

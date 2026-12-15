@@ -30,6 +30,17 @@ Stages (inputs from ~/Dropbox/Astrophysics/stellar_templates/; caches in
              normalisation, FSPS files ->
              semiemp_z*.spectra.bin, semiemp.lambda/.res, logt.dat, logg.dat, zlegend.dat
   validate   coverage, sources, SEDs, Lick indices vs stock FSPS-MILES and BT -> validation/
+ULLYSES (semilib/ullyses.py; UV line spectra of LMC/SMC O/B stars for the hot-star grids and the main grid):
+  ullxmatch  ULLYSES targets x Bestenlehner+25 parameters (else Roman-Duval+25 literature Teff/logg), host, vsini,
+             products per segment -> ullyses_stars.csv
+  ullchecks  wavelength medium/frame (ISM lines), stellar RV, extinction, N(HI), FUSE H2 -> validation/ullyses_checks.*
+  ullprep    rest frame, ISM/Ly-alpha/H2 masks, approx. dereddening, alpha (identity > 10 kK), resolution,
+             warp onto the model continuum -> ~/.cache/fsps_semiempirical/ullyses/stack_*.npz
+  ullnodes   local-linear interpolation at the PoWR, Leitherer, Brown and main-grid nodes
+  ullinject  PoWR/Leitherer broadened by the population rotation kernel (all nodes, all Z), ULLYSES lines spliced
+             on -> Hot_spectra/<lib>/ULLYSES/ (FSPS: HOT_ULLYSES=1; Brown copied unchanged);
+             main library updated in place from its pristine copy (run after build + gzip)
+  ullvalidate coverage, overlays (ULLYSES over theory), stars, wind-line indices, leave-one-out -> validation/ullyses_*
 
 Run with the jwst_env2 python (numpy/scipy/pandas/astropy/matplotlib).
 """
@@ -111,9 +122,45 @@ def st_validate():
     validate.run()
 
 
+def st_ullxmatch():
+    from semilib import ullyses as U
+    U.build_catalogue()
+
+
+def st_ullchecks():
+    from semilib import ullyses as U
+    U.checks()
+
+
+def st_ullprep():
+    from semilib import ullyses as U
+    U.prep()
+
+
+def st_ullnodes():
+    from semilib import ullyses as U
+    for g in ('powr', 'brown', 'main'):              # Leitherer2010 left the FSPS hot-star chain 2026-12-15
+        U.run_nodes(g)
+
+
+def st_ullinject():
+    from semilib import ullyses as U
+    for g in ('powr', 'brown'):
+        U.inject_hot(g)
+    U.update_main()
+
+
+def st_ullvalidate():
+    from semilib import ullyses as U
+    U.validate()
+
+
 STAGES = dict(xmatch=st_xmatch, ngslcheck=st_ngslcheck, prep=st_prep, resolution=st_resolution,
-              alpha=st_alpha, interp=st_interp, loo=st_loo, build=st_build, validate=st_validate)
-ALL = ['xmatch', 'ngslcheck', 'prep', 'resolution', 'alpha', 'interp', 'build', 'validate']
+              alpha=st_alpha, interp=st_interp, loo=st_loo, build=st_build, validate=st_validate,
+              ullxmatch=st_ullxmatch, ullchecks=st_ullchecks, ullprep=st_ullprep, ullnodes=st_ullnodes,
+              ullinject=st_ullinject, ullvalidate=st_ullvalidate)
+ALL = ['xmatch', 'ngslcheck', 'prep', 'resolution', 'alpha', 'interp', 'build', 'validate',
+       'ullxmatch', 'ullchecks', 'ullprep', 'ullnodes', 'ullinject', 'ullvalidate']
 
 if __name__ == '__main__':
     args = sys.argv[1:] or ['--help']
