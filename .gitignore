@@ -11,3 +11,15 @@ metalml.f90
 colorteff.f90
 bytype.f90
 Makefile.prv
+
+# Template libraries: not tracked in git; they are distributed (uncompressed) in the release archives
+/SPECTRA/BT-Settl/
+/SPECTRA/SEMIEMP/
+/SPECTRA/Hot_spectra/Brown1996/
+/SPECTRA/Hot_spectra/Leitherer2010/
+/SPECTRA/Hot_spectra/PoWR/
+/SPECTRA/Hot_spectra/PoWR_WC/
+/SPECTRA/Hot_spectra/PoWR_WN/
+/SPECTRA/Hot_spectra/Rauch_PAGB/
+/SPECTRA/Hot_spectra/TLUSTY_OB/
+/SPECTRA/Hot_spectra/WMBASIC.logg

@@ -36,7 +36,7 @@ F90FLAGS := -O3 -cpp -fPIC $(F90FLAGS) # prepend so a user can set -Ofast from o
 #F90FLAGS = -O3 -funroll-loops -xP -cpp
 #---------------------
 
-PROGS = extract simple lesssimple autosps
+PROGS = simple lesssimple autosps
 
 COMMON = sps_vars.o sps_utils.o compsp.o csp_gen.o ssp_gen.o ndinterpolate.o \
 	getmags.o locate.o funcint.o sps_setup.o pz_convol.o \
