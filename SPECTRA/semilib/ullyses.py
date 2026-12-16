@@ -1477,8 +1477,8 @@ HOT_OUT_SUB = 'ULLYSES'   # Hot_spectra/<lib>/ULLYSES/: read by FSPS when compil
 
 
 def inject_hot(gname, write=True, verbose=True):
-    """Theory grid + ULLYSES line spectra at the covered nodes -> Hot_spectra/<lib>/ULLYSES/<same names>.gz
-    (all metallicities written, unchanged ones copied). Returns a diagnostics DataFrame."""
+    """Theory grid + ULLYSES line spectra at the covered nodes -> Hot_spectra/<lib>/ULLYSES/<same names>
+    (uncompressed; all metallicities written, unchanged ones copied). Returns a diagnostics DataFrame."""
     import shutil
     d, idx = load_nodes(gname)
     lt, lg, zs = grid_axes(gname)
@@ -1515,15 +1515,19 @@ def inject_hot(gname, write=True, verbose=True):
             new[:, it, ig] = fnu_new / I
             nmod += 1
             rows.append(info)
-        fn = os.path.join(odir, pat.format(z=f'{zv:.4f}') + '.gz')
+        fn = os.path.join(odir, pat.format(z=f'{zv:.4f}'))
         if write:
-            src = os.path.join(HOT, sub, pat.format(z=f'{zv:.4f}') + '.gz')
+            src = os.path.join(HOT, sub, pat.format(z=f'{zv:.4f}'))
             if nmod == 0 and gname not in ROT_GRIDS:
-                shutil.copyfile(src, fn)
+                if os.path.exists(src):
+                    shutil.copyfile(src, fn)
+                else:
+                    with gzip.open(src + '.gz', 'rb') as fi, open(fn, 'wb') as fo:
+                        shutil.copyfileobj(fi, fo)
             else:
                 flat = new.astype(np.float32).reshape(new.shape[0], new.shape[1] * new.shape[2], order='F')
                 buf = '\n'.join(f'{w_:.8e} ' + ' '.join(f'{x:.4e}' for x in row) for w_, row in zip(wave, flat)) + '\n'
-                with gzip.GzipFile(fn, 'wb', compresslevel=6, mtime=0) as fh:              # deterministic
+                with open(fn, 'wb') as fh:
                     fh.write(buf.encode())
         if verbose:
             print(f'[{gname}] Z={zv:.4f}: {nmod} nodes with ULLYSES lines'
@@ -1538,7 +1542,7 @@ def inject_hot(gname, write=True, verbose=True):
 
 
 def _semiemp_files():
-    return sorted(glob.glob(os.path.join(OUT, 'semiemp_z*.spectra.bin.gz')))
+    return sorted(glob.glob(os.path.join(OUT, 'semiemp_z*.spectra.bin')))
 
 
 def _sha1(fn):
@@ -1603,7 +1607,7 @@ def apply_main_node(wout, spec, it_ig_z, nodes, ngsl_present, teff):
 
 def update_main(write=True, verbose=True):
     """Apply the ULLYSES main-grid pieces to the semi-empirical library, starting from the pristine copy
-    (so re-running never applies them twice). -> SEMIEMP/semiemp_z*.spectra.bin.gz, ullyses_main.csv"""
+    (so re-running never applies them twice). -> SEMIEMP/semiemp_z*.spectra.bin, ullyses_main.csv"""
     from . import interp as I
     from .splice import round_mantissa, ZSUN as ZS
     pre = pristine_dir()
@@ -1615,10 +1619,10 @@ def update_main(write=True, verbose=True):
     rows = []
     for iz, z in enumerate(zz):
         keys = [k for k in nodes[1] if k[0] == iz]
-        fn = f'semiemp_z{10 ** z * ZS:.4f}.spectra.bin.gz'
+        fn = f'semiemp_z{10 ** z * ZS:.4f}.spectra.bin'
         if not keys:
             continue
-        with gzip.open(os.path.join(pre, fn), 'rb') as fh:
+        with open(os.path.join(pre, fn), 'rb') as fh:
             cube = np.frombuffer(fh.read(), dtype=np.float32).reshape((len(wout), len(lt), len(lg)), order='F').copy()
         for k in keys:
             _, it, ig = k
@@ -1630,7 +1634,7 @@ def update_main(write=True, verbose=True):
                              wmin=float(wout[rep].min()) if rep.any() else np.nan, wmax=float(wout[rep].max()) if rep.any() else np.nan))
         assert np.all(np.isfinite(cube)) and np.all(cube >= 0)
         if write:
-            with gzip.GzipFile(os.path.join(OUT, fn), 'wb', compresslevel=6, mtime=0) as fh:   # deterministic
+            with open(os.path.join(OUT, fn), 'wb') as fh:
                 fh.write(round_mantissa(cube.T).tobytes())          # same layout as splice.build
             _record_written(os.path.join(OUT, fn))
         if verbose:
@@ -1784,9 +1788,9 @@ def validate(verbose=True):
             conv = wout ** 2 / C_ANG / (4 * np.pi)
             cubes = {}
             for iz in {k[0] for k in idx}:
-                fn = f'semiemp_z{10 ** zz[iz] * ZSUN:.4f}.spectra.bin.gz'
+                fn = f'semiemp_z{10 ** zz[iz] * ZSUN:.4f}.spectra.bin'
                 for tag, base in (('old', pre), ('new', OUT)):
-                    with gzip.open(os.path.join(base, fn), 'rb') as fh:
+                    with open(os.path.join(base, fn), 'rb') as fh:
                         cubes[(tag, iz)] = np.frombuffer(fh.read(), np.float32).reshape((len(wout), len(lt), len(lg)), order='F')
             keys = sorted(idx)
         else:

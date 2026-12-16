@@ -87,8 +87,9 @@ def load_bt_cube(logz):
     wbt = np.loadtxt(os.path.join(BT_DIR, 'btsettl.lambda'))
     lt = np.loadtxt(os.path.join(BT_DIR, 'logt.dat'))
     lg = np.loadtxt(os.path.join(BT_DIR, 'logg.dat'))
-    fn = os.path.join(BT_DIR, f'btsettl_z{10 ** logz * ZSUN:.4f}.spectra.bin.gz')
-    with gzip.open(fn, 'rb') as fh:
+    fn = os.path.join(BT_DIR, f'btsettl_z{10 ** logz * ZSUN:.4f}.spectra.bin')
+    # templates are kept uncompressed since the release split (2026-12-16); older gzipped trees still read
+    with (open(fn, 'rb') if os.path.exists(fn) else gzip.open(fn + '.gz', 'rb')) as fh:
         cube = np.frombuffer(fh.read(), dtype=np.float32).reshape((len(wbt), len(lt), len(lg)), order='F')
     conv = wbt ** 2 / C_ANG / (4 * np.pi)
     return wbt, cube / conv[:, None, None]
